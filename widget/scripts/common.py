@@ -17,7 +17,7 @@ CACHE = Path.home() / ".cache" / "stats-widget"
 DEFAULTS = {
     "general": {"use_24h": False, "week_start": "sun", "weekend": ["fri", "sat"]},
     "server": {
-        "urls": ["http://192.168.0.123/stats.php", "http://rayaz.netbird.cloud/stats.php"],
+        "urls": ["http://192.168.0.123:8099/stats.php", "http://rayaz.netbird.cloud:8099/stats.php"],
         "labels": ["Home network", "Remote (NetBird)"],
         "token": "",
         "interval": 1.0,

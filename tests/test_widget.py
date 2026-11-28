@@ -27,7 +27,7 @@ class ConfigTests(unittest.TestCase):
 
     def test_failover_defaults_are_the_agreed_addresses(self):
         urls = common.DEFAULTS["server"]["urls"]
-        self.assertEqual(urls, ["http://192.168.0.123/stats.php", "http://rayaz.netbird.cloud/stats.php"])
+        self.assertEqual(urls, ["http://192.168.0.123:8099/stats.php", "http://rayaz.netbird.cloud:8099/stats.php"])
 
     def test_roundtrip_both_parsers(self):
         cfg = copy.deepcopy(common.DEFAULTS)
