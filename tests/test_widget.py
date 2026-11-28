@@ -5,6 +5,7 @@ import os
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from datetime import date
 from pathlib import Path
 
@@ -70,6 +71,7 @@ class FormatTests(unittest.TestCase):
         self.assertEqual(common.size_pair(120, 500), "120 / 500 GB")
         self.assertEqual(common.size_pair(2.14, 10.9), "2.1 / 10.9 GB")
         self.assertEqual(common.size_pair(6840, 10900), "6.7 / 10.6 TB")
+        self.assertEqual(common.size_pair(900, 1862), "0.88 / 1.82 TB")        # same precision on both sides
 
     def test_duration(self):
         self.assertEqual(common.duration(59), "0m")
@@ -198,10 +200,18 @@ class ConfigFeatureTests(unittest.TestCase):
     def test_design_height(self):
         d = copy.deepcopy(common.DEFAULTS)
         self.assertEqual(common.design_height(d), 475)                      # default layout is untouched
+        self.assertLessEqual(common.design_height(d, 1, True, True), 477)   # laptop + dedicated GPU: still ~the design
         d["server"]["storage_paths"] = ["/a", "/b"]
         self.assertGreater(common.design_height(d), 475)                    # an extra pool needs room
         d["server"].update(show_swap=False, show_network=False, show_temp=False)
         self.assertEqual(common.design_height(d), 475)                      # hiding rows gives it back
+
+    def test_design_height_grows_with_pc_drives(self):
+        d = copy.deepcopy(common.DEFAULTS)
+        self.assertGreater(common.design_height(d, 4, True, True), 475)     # four drives + battery + VRAM overflow 475
+        self.assertGreater(common.design_height(d, 4, True, True), common.design_height(d, 3, True, True))
+        d["pc"]["show_disk"] = False
+        self.assertEqual(common.design_height(d, 4, True, True), 475)       # drives hidden: they cost nothing
 
     def test_clock_format(self):
         self.assertEqual(common.clock_pair(2840, 4600), "2.84 / 4.60 GHz")
@@ -278,7 +288,7 @@ class SizeTests(unittest.TestCase):
         self.tpl = (common.ROOT / "eww.yuck.in").read_text(encoding="utf-8")
 
     def test_default_size_keeps_the_original_numbers(self):
-        out = self.ac.render_layout(self.tpl, 795, 475)
+        out = self.ac.render_layout(self.tpl, 795, 475)       # the design size is the reference of every number
         for expected in (":width 249", ":width 265", ":width 261", ":height 108", ":width 37 :height 22"):
             self.assertIn(expected, out)
 
@@ -329,9 +339,26 @@ class SizeTests(unittest.TestCase):
 
     def test_size_is_clamped(self):
         cfg = {"appearance": {"width": 10, "height": 99999}}
-        self.assertEqual(common.widget_size(cfg), (398, 1425))
-        self.assertEqual(common.widget_size({"appearance": {"width": "x"}}), (795, 475))
-        self.assertEqual(common.widget_size(common.DEFAULTS), (795, 475))
+        self.assertEqual(common.widget_size(cfg), (398, 1425))               # limits are 50 % / 300 % of the design
+        self.assertEqual(common.widget_size({"appearance": {"width": "x"}}), (800, 420))   # bad value -> the default
+        self.assertEqual(common.widget_size({"appearance": {"width": 1000, "height": "x"}}), (1000, 420))
+
+    def test_default_size_is_800_by_420(self):
+        self.assertEqual((common.DEFAULT_W, common.DEFAULT_H), (800, 420))
+        self.assertEqual(common.widget_size(common.DEFAULTS), (800, 420))
+        self.assertEqual(common.widget_size({}), (800, 420))
+
+    def test_default_window_fits_the_layout(self):
+        """800 x 420 squeezes the 795 x 475 design a little vertically; nothing may be left unreplaced."""
+        sx, sy, sf = self.ac.factors(800, 420, common.design_height(common.DEFAULTS))
+        self.assertAlmostEqual(sx, 800 / 795)
+        self.assertAlmostEqual(sy, 420 / 475)
+        self.assertEqual(sf, sy)
+        out = self.ac.render_layout(self.tpl, 800, 420)
+        self.assertNotIn("{{", out)
+        import re
+        cols = [int(x) for x in re.findall(r"space-evenly false :width (\d+)", out)[:3]]
+        self.assertEqual(sum(cols) + 2 * common.rnd(self.ac.BORDER * sf), 800)
 
     def test_size_roundtrips_and_reaches_the_generated_files(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -377,7 +404,8 @@ class PcToggleTests(unittest.TestCase):
 
     def test_missing_section_means_everything_shown(self):
         Path(os.environ["STATS_WIDGET_CONFIG"]).write_text("[general]\nuse_24h = true\n")
-        self.assertTrue(all(common.load_config()["pc"].values()))
+        pc = common.load_config()["pc"]
+        self.assertTrue(all(v for k, v in pc.items() if k.startswith("show_")))
 
     def test_layout_knows_every_pc_switch(self):
         template = (common.ROOT / "eww.yuck.in").read_text()
@@ -465,6 +493,204 @@ class GpuDetectionTests(unittest.TestCase):
             (proc / "cpuinfo").write_text("cpu MHz\t\t: 1000.0\ncpu MHz\t\t: 3000.0\n")
             self.assertEqual(pcstats.cpu_clock(str(Path(d) / "none"), str(proc)), (2000.0, 0.0))
 
+
+
+class ConfigSizeMigrationTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        os.environ["STATS_WIDGET_CONFIG"] = str(Path(self.tmp.name) / "config.toml")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write(self, w, h):
+        Path(os.environ["STATS_WIDGET_CONFIG"]).write_text(f"[appearance]\nwidth = {w}\nheight = {h}\n")
+
+    def test_old_default_size_in_an_existing_config_becomes_the_new_default(self):
+        self.write(795, 475)
+        a = common.load_config()["appearance"]
+        self.assertEqual((a["width"], a["height"]), (800, 420))
+
+    def test_a_deliberately_chosen_size_is_kept(self):
+        self.write(1000, 600)
+        a = common.load_config()["appearance"]
+        self.assertEqual((a["width"], a["height"]), (1000, 600))
+        self.write(795, 500)                       # only the exact old pair counts as "never changed"
+        a = common.load_config()["appearance"]
+        self.assertEqual((a["width"], a["height"]), (795, 500))
+
+    def test_drive_options_roundtrip(self):
+        cfg = copy.deepcopy(common.DEFAULTS)
+        cfg["pc"].update(disk_max=3, disk_hide=["/mnt/backup", "/mnt/old disk"])
+        common.save_config(cfg)
+        got = common.load_config()["pc"]
+        self.assertEqual((got["disk_max"], got["disk_hide"]), (3, ["/mnt/backup", "/mnt/old disk"]))
+        self.assertEqual(common.disk_limit({"pc": {"disk_max": "banana"}}), 4)
+        self.assertEqual(common.disk_limit({"pc": {"disk_max": 99}}), common.MAX_DISKS)
+        self.assertEqual(common.disk_limit({"pc": {"disk_max": 0}}), 1)
+
+
+FEDORA_LAPTOP = r"""
+22 27 0:21 / /proc rw,relatime - proc proc rw
+24 27 0:6 / /dev rw,nosuid - devtmpfs devtmpfs rw
+30 1 0:30 /root / rw,relatime - btrfs /dev/nvme0n1p3 rw,subvolid=257,subvol=/root
+31 30 0:30 /home /home rw,relatime - btrfs /dev/nvme0n1p3 rw,subvolid=256,subvol=/home
+32 30 259:2 / /boot rw,relatime - ext4 /dev/nvme0n1p2 rw
+33 32 259:1 / /boot/efi rw,relatime - vfat /dev/nvme0n1p1 rw
+40 30 8:17 / /run/media/zizi/Backup\040Disk rw,relatime - ntfs3 /dev/sdb1 rw
+41 30 8:33 / /mnt/games rw,relatime - ext4 /dev/mapper/vg-games rw
+42 30 0:50 / /mnt/nas rw,relatime - nfs4 192.168.0.5:/export rw
+43 30 7:1 / /var/lib/snapd/snap/core rw,relatime - squashfs /dev/loop1 ro
+44 30 0:55 / /run/user/1000 rw - tmpfs tmpfs rw
+45 30 0:56 /etc/hosts /etc/hosts rw - btrfs /dev/nvme0n1p3 rw
+46 30 8:49 / /var/lib/docker/overlay2/x/merged rw - overlay overlay rw
+47 30 0:60 / /srv/cifs rw - cifs //nas/share rw
+"""
+
+
+class DriveTests(unittest.TestCase):
+    def setUp(self):
+        import drives
+        self.d = drives
+        self.tmp = tempfile.TemporaryDirectory()
+        self.mi = Path(self.tmp.name) / "mountinfo"
+        self.mi.write_text(FEDORA_LAPTOP)
+        # fake filesystems: (used GB, total GB) per mount point; everything else is "unreadable"
+        self.sizes = {"/": (120, 476.4), "/home": (120, 476.4), "/run/media/zizi/Backup Disk": (900, 1862),
+                      "/mnt/games": (350, 931), "/mnt/nas": (1, 2), "/boot": (0.2, 1), "/boot/efi": (0.01, 0.5)}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def usage(self, mount):
+        return self.sizes.get(mount)
+
+    def find(self, mounts=None, **kw):
+        mounts = self.d.read_mounts(str(self.mi)) if mounts is None else mounts
+        labels = {"/dev/sdb1": "Backup Disk", "/dev/dm-3": ""}
+        # real paths of /dev/* do not exist in the sandbox: realpath() just returns them
+        return self.d.find_drives(mounts, labels, usage=self.usage, **kw)
+
+    def isdir_everywhere(self):
+        real = os.path.isdir
+        return unittest.mock.patch("os.path.isdir", lambda p: p != "/etc/hosts" and (real(p) or str(p).startswith("/")))
+
+    def test_every_real_drive_is_found_once(self):
+        with self.isdir_everywhere():
+            found = self.find()
+        self.assertEqual([x["mount"] for x in found], ["/", "/mnt/games", "/run/media/zizi/Backup Disk"])
+
+    def test_noise_is_skipped(self):
+        with self.isdir_everywhere():
+            mounts = {x["mount"] for x in self.find()}
+        for bad in ("/boot", "/boot/efi", "/home", "/mnt/nas", "/srv/cifs", "/etc/hosts", "/run/user/1000", "/proc",
+                    "/var/lib/docker/overlay2/x/merged", "/var/lib/snapd/snap/core"):
+            self.assertNotIn(bad, mounts)
+
+    def test_btrfs_subvolumes_are_one_drive(self):
+        with self.isdir_everywhere():
+            found = self.find()
+        self.assertEqual(sum(1 for x in found if x["source"] == "/dev/nvme0n1p3"), 1)
+        self.assertEqual(found[0]["mount"], "/")                      # "/" wins over "/home"
+
+    def test_names_use_the_label_then_the_folder(self):
+        with self.isdir_everywhere():
+            rows = self.d.rows(self.find(), common.size_pair)
+        self.assertEqual([r["name"] for r in rows], ["System:", "Games:", "Backup Disk:"])
+        self.assertEqual(rows[0]["val"], "120 / 476 GB")
+        self.assertEqual(rows[2]["val"], "0.88 / 1.82 TB")
+        self.assertEqual(rows[2]["pct"], 48)
+
+    def test_a_single_drive_keeps_the_old_name_disk(self):
+        only = [{"mount": "/", "source": "/dev/sda1", "fs": "ext4", "label": "", "used": 10, "total": 100}]
+        self.assertEqual(self.d.rows(only, common.size_pair)[0]["name"], "Disk:")
+
+    def test_names_are_short_and_unique(self):
+        mk = lambda mount, label="": {"mount": mount, "source": "/dev/x", "fs": "ext4", "label": label,   # noqa: E731
+                                      "used": 1, "total": 2}
+        rows = self.d.rows([mk("/"), mk("/a", "Data"), mk("/b", "data"), mk("/c", "A very long volume label")],
+                           common.size_pair)
+        self.assertEqual([r["name"] for r in rows],
+                         ["System:", "Data:", "Data 2:", "A very lon…:"])
+
+    def test_limit_and_hide(self):
+        with self.isdir_everywhere():
+            self.assertEqual(len(self.d.rows(self.find(), common.size_pair, limit=2)), 2)
+            hidden = [x["mount"] for x in self.find(hidden=["/mnt/games/", "/nope"])]
+        self.assertEqual(hidden, ["/", "/run/media/zizi/Backup Disk"])
+
+    def test_mountinfo_parsing_handles_escaped_spaces(self):
+        mounts = self.d.read_mounts(str(self.mi))
+        self.assertIn("/run/media/zizi/Backup Disk", [m["mount"] for m in mounts])
+        self.assertEqual(self.d.read_mounts(str(Path(self.tmp.name) / "missing")), [])
+
+    def test_zfs_datasets_and_multi_device_btrfs_collapse_to_one_row(self):
+        mounts = [
+            {"root": "/", "mount": "/", "fs": "btrfs", "source": "/dev/sda2"},
+            {"root": "/", "mount": "/pool", "fs": "btrfs", "source": "/dev/sdc1"},
+            {"root": "/", "mount": "/pool-b", "fs": "btrfs", "source": "/dev/sdd1"},     # 2nd member of the same pool
+            {"root": "/", "mount": "/tank", "fs": "zfs", "source": "tank"},
+            {"root": "/", "mount": "/tank/media", "fs": "zfs", "source": "tank/media"},
+        ]
+        self.sizes = {"/": (10, 100), "/pool": (50, 500), "/pool-b": (50, 500), "/tank": (1, 20), "/tank/media": (1, 20)}
+        with self.isdir_everywhere():
+            found = self.find(mounts)
+        self.assertEqual([x["mount"] for x in found], ["/", "/pool", "/tank"])
+
+    def test_unreadable_and_empty_mounts_are_dropped(self):
+        self.sizes["/mnt/games"] = None
+        with self.isdir_everywhere():
+            self.assertNotIn("/mnt/games", [x["mount"] for x in self.find()])
+
+    def test_no_block_device_at_all_still_gives_one_row(self):
+        """Inside a container: overlay root, nothing found -> pcstats falls back to statvfs('/')."""
+        import pcstats
+        with unittest.mock.patch.object(pcstats.drives, "find_drives", return_value=[]):
+            rows = pcstats.disk_rows()
+        self.assertEqual(len(rows), 1)
+
+    def test_layout_reserves_room_for_the_drives_found(self):
+        import apply_config
+        cfg = copy.deepcopy(common.DEFAULTS)
+        tpl = (common.ROOT / "eww.yuck.in").read_text(encoding="utf-8")
+        self.assertIn("(for d in {pc.disks}", tpl)
+        design_h = common.design_height(cfg, 4, True, True)
+        sx, sy, sf = apply_config.factors(800, 420, design_h)
+        self.assertLess(sy, 420 / 475)                         # four drives squeeze the layout...
+        self.assertGreater(sy, 0.5)                            # ...but it stays readable
+
+
+class HotplugTests(unittest.TestCase):
+    """A drive appearing while the widget runs must trigger exactly one layout rebuild (after a short delay)."""
+
+    def test_new_drive_rebuilds_the_layout_once(self):
+        import pcstats
+        one = [{"mount": "/", "source": "/dev/a", "fs": "ext4", "label": "", "used": 1, "total": 2}]
+        two = one + [{"mount": "/mnt/usb", "source": "/dev/b", "fs": "vfat", "label": "USB", "used": 1, "total": 2}]
+        state = {"drives": one, "tick": 0, "relayouts": 0, "lines": []}
+        clock = {"now": 1000.0}
+
+        def fake_sleep(sec):
+            clock["now"] += max(sec, 1.0)
+            state["tick"] += 1
+            if state["tick"] == 3:
+                state["drives"] = two                      # the stick is plugged in
+            if state["tick"] > 12:
+                raise StopIteration                        # end of the simulation
+
+        def fake_relayout():
+            state["relayouts"] += 1
+
+        with unittest.mock.patch.object(pcstats.drives, "find_drives", lambda **kw: state["drives"]), \
+                unittest.mock.patch.object(pcstats.time, "sleep", fake_sleep), \
+                unittest.mock.patch.object(pcstats.time, "monotonic", lambda: clock["now"]), \
+                unittest.mock.patch.object(pcstats, "relayout", fake_relayout), \
+                unittest.mock.patch.object(pcstats, "emit", lambda obj: state["lines"].append(len(obj["disks"]))):
+            with self.assertRaises(StopIteration):
+                pcstats.main()
+        self.assertEqual(state["relayouts"], 1)            # not zero (the layout would clip), not repeated
+        self.assertEqual(state["lines"][0], 1)
+        self.assertEqual(state["lines"][-1], 2)            # the new drive shows up in the data right away
 
 if __name__ == "__main__":
     unittest.main()

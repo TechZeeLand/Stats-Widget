@@ -12,7 +12,9 @@ import shutil
 import subprocess
 import time
 
-from common import PC_SHOW_KEYS, clock_pair, duration, emit, fmt, load_config, size_pair
+import drives
+from common import (PC_SHOW_KEYS, clock_pair, disk_hidden, disk_limit, duration, emit, fmt, load_config,
+                    reload_widget, size_pair)
 
 NA = "N/A"
 GIB = 1024 ** 3
@@ -270,14 +272,29 @@ def ram_info():
     return text, (100 * used / total if total else 0)
 
 
-def disk_info(path="/"):
-    try:
-        st = os.statvfs(path)
-        total = st.f_blocks * st.f_frsize / GIB
-        used = total - st.f_bavail * st.f_frsize / GIB
-        return size_pair(used, total), (100 * used / total if total else 0)
-    except OSError:
-        return NA, 0
+def disk_rows(hidden=(), limit=4):
+    """One row per mounted drive: [{name, val, pct, mount}]. Always at least one row (the root filesystem)."""
+    found = drives.find_drives(hidden=hidden) or [d for d in [drives.fallback_root()] if d]
+    if not found:
+        return [{"name": "Disk:", "val": NA, "pct": 0, "mount": "/"}]
+    return drives.rows(found, size_pair, limit)
+
+
+def has_battery():
+    return any(read_int(b + "/capacity") is not None for b in glob.glob("/sys/class/power_supply/BAT*"))
+
+
+def has_vram():
+    """Does the graphics card have memory of its own (so the VRAM row exists)? Reads sysfs only - never wakes a
+    sleeping laptop GPU. NVIDIA: yes. AMD: only real cards, not APUs. Intel: shares the RAM."""
+    card, vendor = pick_gpu()
+    if not card:
+        return False
+    if vendor == "0x10de":
+        return True
+    if vendor == "0x1002":
+        return GPU.amd_has_dedicated_vram(card + "/device")
+    return False
 
 
 def battery():
@@ -304,8 +321,22 @@ def pc_flags(pcfg):
     return {f"show_{k}": bool(pcfg.get(f"show_{k}", True)) for k in PC_SHOW_KEYS}
 
 
+def relayout():
+    """Rebuild the window for the new number of drives, then let eww restart this script."""
+    from apply_config import apply
+    try:
+        apply()
+        reload_widget()
+    except Exception as exc:                          # never let a layout problem take the stats down
+        print(f"pcstats: relayout failed: {exc}", flush=True)
+
+
 def main():
-    flags = pc_flags(load_config().get("pc", {}))
+    cfg = load_config()
+    flags = pc_flags(cfg.get("pc", {}))
+    hidden, limit = disk_hidden(cfg), disk_limit(cfg)
+    layout_rows, changed_since = drives.count(hidden, limit), None     # drive rows the current layout has room for
+    disks, disks_at = [], -99.0                                       # drive list, re-read every few seconds only
     # A hidden GPU block is not even read: no nvidia-smi calls, no waking of a sleeping laptop GPU.
     need_gpu = flags["show_gpu_use"] or flags["show_gpu_temp"] or flags["show_vram"]
     cpu_name, gpu = cpu_title(), GPU()
@@ -329,7 +360,17 @@ def main():
 
         g = gpu.stats() if need_gpu else {"use": NA, "temp": NA, "vram": None, "clock": NA}
         ram, ram_p = ram_info()
-        disk, disk_p = disk_info("/")
+        if started - disks_at >= 3:
+            disks, disks_at = disk_rows(hidden, limit), started
+        if len(disks) != layout_rows and flags["show_disk"]:
+            # A drive was plugged in or removed: the layout has to grow or shrink to fit. Wait a few seconds so a
+            # drive that is only passing through (or still mounting) does not trigger a redraw.
+            changed_since = changed_since or started
+            if started - changed_since >= 4:
+                relayout()                               # eww normally restarts this script right here
+                layout_rows, changed_since = len(disks), None   # ...and if it did not, carry on and try only once
+        else:
+            changed_since = None
         bat, _ = battery()
         mhz, mhz_max = cpu_clock()
         uptime = duration(float((read("/proc/uptime", "0") or "0").split()[0]))
@@ -343,7 +384,7 @@ def main():
             "gpu_use": gpu_use_text(g), "gpu_temp": g["temp"],
             "has_vram": g["vram"] is not None, "vram": g["vram"] or NA,
             "ram": ram, "ram_p": round(ram_p),
-            "disk": disk, "disk_p": round(disk_p),
+            "disks": disks,
             "has_battery": bool(bat), "battery": bat,
             "down": f"{down:.2f} MB/s",
             "up": f"{up:.2f} MB/s",

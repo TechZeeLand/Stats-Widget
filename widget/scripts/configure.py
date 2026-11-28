@@ -16,9 +16,9 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
 from apply_config import apply  # noqa: E402
-from common import (ANCHORS, DEFAULT_H, DEFAULT_W, LAYERS, MAX_SCALE, MAX_STORAGE, MIN_SCALE, PC_SHOW_KEYS,  # noqa: E402
-                    SHOW_KEYS, WEEKDAYS, clean_list, config_path, load_config, reload_widget, rnd, save_config,
-                    storage_pairs, week_start, weekend_days, widget_size)
+from common import (ANCHORS, DEFAULT_H, DEFAULT_W, DESIGN_H, DESIGN_W, LAYERS, MAX_DISKS, MAX_SCALE, MAX_STORAGE,  # noqa: E402
+                    MIN_SCALE, PC_SHOW_KEYS, SHOW_KEYS, WEEKDAYS, clean_list, config_path, disk_hidden, disk_limit,
+                    load_config, reload_widget, rnd, save_config, storage_pairs, week_start, weekend_days, widget_size)
 from server import fetch, server_params  # noqa: E402
 
 DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
@@ -27,7 +27,7 @@ SHOW_LABELS = {"uptime": "Uptime", "cpu_clock": "CPU clock", "cpu": "CPU usage",
                "network": "Network speed"}
 PC_SHOW_LABELS = {"cpu": "CPU usage", "cpu_clock": "CPU clock", "cpu_temp": "CPU temperature", "uptime": "Uptime",
                   "gpu_use": "GPU usage & clock", "gpu_temp": "GPU temperature", "vram": "VRAM (own-memory cards)",
-                  "ram": "RAM", "disk": "Disk", "battery": "Battery (laptops)", "network": "Network speed"}
+                  "ram": "RAM", "disk": "Disk(s) - every mounted drive", "battery": "Battery (laptops)", "network": "Network speed"}
 
 HERE = Path(__file__).resolve().parent
 
@@ -347,6 +347,16 @@ class Settings(Gtk.Window):
             self.pc_switches[key] = box
             grid.attach(box, n % 2, n // 2, 1, 1)
         outer.pack_start(grid, False, False, 0)
+        outer.pack_start(Gtk.Label(xalign=0, wrap=True, margin_top=10, label=(
+            "Drives: every mounted drive is listed (internal disks, data partitions, USB sticks). Boot/EFI "
+            "partitions, network shares and system mounts are skipped. Plugging a drive in or out resizes the "
+            "layout by itself after a few seconds.")), False, False, 0)
+        self.disk_max = spin(disk_limit(c), 1, MAX_DISKS)
+        self.disk_hide = Gtk.Entry(text=", ".join(disk_hidden(c)), placeholder_text="/mnt/backup, /mnt/old")
+        outer.pack_start(page([
+            ("Most drives to list", self.disk_max, "More drives make the whole layout a little smaller so everything fits."),
+            ("Hide drives", self.disk_hide, "Mount points to leave out, separated by commas."),
+        ]), False, False, 0)
         return outer
 
     # ───────────── Weather ─────────────
@@ -420,9 +430,13 @@ class Settings(Gtk.Window):
         w, h = widget_size(c)
         self._sizing = False                        # guards the three linked controls against feedback loops
         self.keep = Gtk.Switch(active=True, halign=Gtk.Align.START)
-        self.scale = spin(round(100 * w / DEFAULT_W), round(100 * MIN_SCALE), round(100 * MAX_SCALE), 5)
-        self.width = spin(w, rnd(DEFAULT_W * MIN_SCALE), rnd(DEFAULT_W * MAX_SCALE), 5)
-        self.height = spin(h, rnd(DEFAULT_H * MIN_SCALE), rnd(DEFAULT_H * MAX_SCALE), 5)
+        lo_w, hi_w = rnd(DESIGN_W * MIN_SCALE), rnd(DESIGN_W * MAX_SCALE)      # limits are 50-300 % of the design size,
+        lo_h, hi_h = rnd(DESIGN_H * MIN_SCALE), rnd(DESIGN_H * MAX_SCALE)      # shown here as % of the default size
+        lo_pct = -(-100 * max(lo_w / DEFAULT_W, lo_h / DEFAULT_H) // 1)
+        hi_pct = 100 * min(hi_w / DEFAULT_W, hi_h / DEFAULT_H) // 1
+        self.scale = spin(round(100 * w / DEFAULT_W), lo_pct, hi_pct, 5)
+        self.width = spin(w, lo_w, hi_w, 5)
+        self.height = spin(h, lo_h, hi_h, 5)
         self.keep.set_active(abs(w / DEFAULT_W - h / DEFAULT_H) < 0.01)
         self.scale.connect("value-changed", self.on_scale)
         self.width.connect("value-changed", lambda *_: self.on_dim("w"))
@@ -532,6 +546,7 @@ class Settings(Gtk.Window):
         c["general"].update(week_start=WEEKDAYS[max(0, self.week_start.get_active())],
                             weekend=[WEEKDAYS[i] for i, b in enumerate(self.weekend) if b.get_active()])
         c.setdefault("pc", {}).update({f"show_{k}": sw.get_active() for k, sw in self.pc_switches.items()})
+        c["pc"].update(disk_max=int(self.disk_max.get_value()), disk_hide=[x for x in clean_list(self.disk_hide.get_text()) if x])
         c["weather"].update(
             display_name=self.w_name.get_text(), latitude=self.w_lat.get_value(), longitude=self.w_lon.get_value(),
             units=self.w_units.get_active_text(), refresh_minutes=int(self.w_refresh.get_value()))

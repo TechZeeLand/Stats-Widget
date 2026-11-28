@@ -8,8 +8,8 @@ import re
 import sys
 
 from apply_config import apply
-from common import (DEFAULT_H, DEFAULT_W, MAX_SCALE, MIN_SCALE, load_config, reload_widget, rnd,
-                    save_config, widget_size)
+from common import (DEFAULT_H, DEFAULT_W, DESIGN_H, DESIGN_W, MAX_SCALE, MIN_SCALE, load_config, reload_widget,
+                    rnd, save_config, widget_size)
 
 
 def parse(arg):
@@ -37,11 +37,11 @@ def main(argv):
     except ValueError as exc:
         print(f"stats-widget: {exc}", file=sys.stderr)
         return 2
-    lo_w, hi_w = rnd(DEFAULT_W * MIN_SCALE), rnd(DEFAULT_W * MAX_SCALE)
-    lo_h, hi_h = rnd(DEFAULT_H * MIN_SCALE), rnd(DEFAULT_H * MAX_SCALE)
+    lo_w, hi_w = rnd(DESIGN_W * MIN_SCALE), rnd(DESIGN_W * MAX_SCALE)
+    lo_h, hi_h = rnd(DESIGN_H * MIN_SCALE), rnd(DESIGN_H * MAX_SCALE)
     cw, ch = max(lo_w, min(hi_w, w)), max(lo_h, min(hi_h, h))
     if (cw, ch) != (w, h):
-        print(f"limited to {lo_w}-{hi_w} x {lo_h}-{hi_h} px (50 % - 300 %)")
+        print(f"limited to {lo_w}-{hi_w} x {lo_h}-{hi_h} px (50 % - 300 % of the 795 x 475 design)")
     cfg["appearance"].update(width=cw, height=ch)
     save_config(cfg)
     apply()

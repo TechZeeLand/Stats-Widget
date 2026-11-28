@@ -43,7 +43,7 @@ CI runs the same checks. Please also:
 * keep scripts dependency-free (Python standard library + PyGObject only; PHP without extensions),
 * stay compatible with Python 3.8+ and PHP 7.4+,
 * add your name and a line to `CHANGELOG.md`,
-* attach a screenshot for visual changes (the default must stay 795 × 475 px; check it at 60 % and 200 % too).
+* attach a screenshot for visual changes (the default must stay 800 × 420 px; check it at 60 % and 200 % too, and with several drives mounted).
 
 ## Commit style
 Short imperative subject (`Add swap row to server column`), details in the body if needed.

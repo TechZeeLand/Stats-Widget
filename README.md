@@ -3,7 +3,7 @@
 # Stats Widget
 
 **A desktop stats widget for Linux, built with [eww](https://github.com/elkowar/eww).**
-Your home server, this PC, the clock, the weather and a calendar - on one panel (795 × 475 px by default, resizable).
+Your home server, this PC, the clock, the weather and a calendar - on one panel (800 × 420 px by default, resizable).
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Linux-lightgrey)
@@ -40,7 +40,7 @@ Every installer lives in [`distros/`](distros) and is a few readable lines.
 |---|---|
 | **Server Stats** | hostname (or your own name) + which address is in use, uptime, CPU clock, CPU %, temperature, RAM, swap, system disk, **any number of storage pools with RAID health** (mdadm degraded / rebuilding), network speed - every row and path configurable |
 | **Middle** | big clock with seconds and date, weather (Open-Meteo, no API key) with sunrise/sunset - hover for humidity, rain chance and wind - and a month calendar (your own week start and weekend) |
-| **PC Stats** | this computer: CPU (name auto-detected, clock), temperature, uptime, GPU (AMD / NVIDIA / Intel; VRAM only when the card has its own), RAM, disk, battery, network - **every row can be switched off** |
+| **PC Stats** | this computer: CPU (name auto-detected, clock), temperature, uptime, GPU (AMD / NVIDIA / Intel; VRAM only when the card has its own), RAM, **every mounted drive** (internal disks, data partitions, USB sticks), battery, network - **every row can be switched off** |
 
 * **Automatic failover** - uses `http://192.168.0.123/stats.php` at home; when that is unreachable it switches to
   `http://rayaz.netbird.cloud/stats.php`, and back again by itself. Fully configurable.

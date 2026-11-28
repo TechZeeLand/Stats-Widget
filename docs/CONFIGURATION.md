@@ -33,7 +33,9 @@ show_gpu_use = true                 # GPU utilisation + clock
 show_gpu_temp = true
 show_vram = true                    # only cards with their own memory have this row anyway
 show_ram = true
-show_disk = true
+show_disk = true                    # every mounted drive: internal disks, data partitions, USB sticks
+disk_max = 4                        # most drives listed (1-8); more drives make the layout a little smaller
+disk_hide = []                      # mount points to leave out, e.g. ["/mnt/backup", "/mnt/old"]
 show_battery = true                 # only laptops have this row anyway
 show_network = true
 
@@ -53,8 +55,8 @@ layer = "bottom"
 
 [appearance]
 background_opacity = 100
-width  = 795
-height = 475
+width  = 800
+height = 420
 ```
 
 | Key | Meaning |
@@ -72,17 +74,18 @@ height = 475
 | `server.name` | Text shown in the first title bar instead of the server's hostname. |
 | `server.show_*` | Hide any row you do not want: `uptime`, `cpu_clock`, `cpu`, `temp`, `ram`, `swap`, `system`, `storage`, `network`. A block with nothing left disappears with its heading. |
 | `pc.show_*` | The same for the PC Stats column: `cpu`, `cpu_clock`, `cpu_temp`, `uptime`, `gpu_use`, `gpu_temp`, `vram`, `ram`, `disk`, `battery`, `network`. Also in `stats-widget config` → *PC data*. A hidden GPU block is not read at all (no `nvidia-smi` calls, a sleeping laptop GPU is left alone). |
+| `pc.disk_max` / `pc.disk_hide` | The PC column lists **every mounted drive** (not just `/`): internal disks, data partitions, USB sticks. One row per filesystem (btrfs subvolumes and bind mounts count once). Skipped: boot/EFI partitions, network shares, Docker/snap/loop mounts, tmpfs. Names come from the volume label, else the folder name; `/` is *System* (a single drive keeps the name *Disk*). `disk_max` caps the list (1-8); `disk_hide` lists mount points to leave out. When a drive is plugged in or removed the layout resizes itself after a few seconds. |
 | `weather.*` | Open-Meteo, no key. `stats-widget config` → Weather has a city search that fills in the coordinates. |
 | `position.anchor` | `top left`, `top center`, `top right`, `center left`, `center`, `center right`, `bottom left`, `bottom center`, `bottom right`. |
 | `position.x / y` | pixels from the anchored edge. |
 | `position.monitor` | `0` = first screen, `1` = second, or a name such as `"DP-1"`. |
 | `position.layer` | Wayland only: `bottom` (above wallpaper, below windows), `bg`, `fg`, `overlay`. X11 ignores it. |
 | `appearance.background_opacity` | 0-100 %. |
-| `appearance.width / height` | Widget size in pixels (default 795 × 475, allowed 50-300 %). All text, icons and spacing scale with it. With different proportions the text follows the smaller side. Easiest: `stats-widget size 120%`. |
+| `appearance.width / height` | Widget size in pixels (default 800 × 420; allowed 50-300 % of the 795 × 475 design, i.e. 398-2385 × 238-1425). All text, icons and spacing scale with it. With different proportions the text follows the smaller side. Easiest: `stats-widget size 120%`. |
 
 > Python < 3.11 uses a small built-in TOML reader: keep arrays on **one line**.
 
-> Extra storage rows need vertical room: with more than one the whole layout is shrunk a little so it still fits the window
+> Extra storage rows and extra drives need vertical room: with more than one the whole layout is shrunk a little so it still fits the window
 > (raise *Size %* to compensate). Hidden rows give the room back.
 > The server may refuse widget-chosen paths (`allow_client_config = false` in `stats.config.php`); then the server's own settings apply.
 
@@ -92,7 +95,7 @@ Same thing: `stats-widget move`, or *Position → Drag to place* in the settings
 On Wayland the tool is a layer-shell surface so coordinates match your panels exactly; on X11 it is a full-screen window.
 
 ## Colours, fonts, sizes
-`~/.local/share/stats-widget/eww.scss` (palette at the top) and the layout `eww.yuck.in`. Sizes in those files are written for 795 × 475
+`~/.local/share/stats-widget/eww.scss` (palette at the top) and the layout `eww.yuck.in`. Sizes in those files are written for the 795 × 475 design size
 and scaled automatically (`sx() sy() sf()` in scss, `{{x:249}}` in the layout). Updating replaces these files - keep changes in a fork, or copy them elsewhere.
 
 ## Which files are generated

@@ -41,8 +41,10 @@ DEFAULTS = {
         "show_network": True,
     },
     # What the PC Stats column shows: one switch per row (a block whose rows are all off disappears).
-    "pc": {f"show_{k}": True for k in ("cpu", "cpu_clock", "cpu_temp", "uptime", "gpu_use", "gpu_temp", "vram",
-                                       "ram", "disk", "battery", "network")},
+    "pc": {**{f"show_{k}": True for k in ("cpu", "cpu_clock", "cpu_temp", "uptime", "gpu_use", "gpu_temp", "vram",
+                                          "ram", "disk", "battery", "network")},
+           "disk_max": 4,            # most drives listed (every mounted drive is found; the rest is cut off)
+           "disk_hide": []},         # mount points to leave out, e.g. ["/mnt/backup"]
     "weather": {
         "display_name": "Dhaka, Bangladesh",
         "latitude": 23.7643863,
@@ -51,12 +53,16 @@ DEFAULTS = {
         "refresh_minutes": 10,
     },
     "position": {"anchor": "top left", "x": 40, "y": 40, "monitor": 0, "layer": "bottom"},
-    "appearance": {"background_opacity": 100, "width": 795, "height": 475},
+    "appearance": {"background_opacity": 100, "width": 800, "height": 420},
 }
 
-# The widget was designed at 795 x 475 px. Any other size scales the whole layout from that design.
-DEFAULT_W, DEFAULT_H = 795, 475
+# The layout was drawn at 795 x 475 px (DESIGN_*). Every other window size scales the whole layout from that
+# design. DEFAULT_* is the size a fresh install opens with. Limits (50 %..300 %) are measured against the design.
+DESIGN_W, DESIGN_H = 795, 475
+DEFAULT_W, DEFAULT_H = 800, 420
+LEGACY_DEFAULT_SIZE = (795, 475)      # the old default: a config that still holds exactly this gets the new one
 MIN_SCALE, MAX_SCALE = 0.5, 3.0
+MAX_DISKS = 8
 
 ANCHORS = ["top left", "top center", "top right", "center left", "center", "center right",
            "bottom left", "bottom center", "bottom right"]
@@ -79,13 +85,27 @@ def widget_size(cfg):
     """(width, height) in px, clamped to 50 %..300 % of the design size. Bad values -> the default."""
     a = cfg.get("appearance", {})
     out = []
-    for key, default in (("width", DEFAULT_W), ("height", DEFAULT_H)):
+    for key, default, design in (("width", DEFAULT_W, DESIGN_W), ("height", DEFAULT_H, DESIGN_H)):
         try:
             v = int(float(a.get(key, default)))
         except (TypeError, ValueError):
             v = default
-        out.append(max(rnd(default * MIN_SCALE), min(rnd(default * MAX_SCALE), v)))
+        out.append(max(rnd(design * MIN_SCALE), min(rnd(design * MAX_SCALE), v)))
     return tuple(out)
+
+
+def disk_limit(cfg):
+    """How many drives the PC column may list (1..MAX_DISKS)."""
+    try:
+        n = int(cfg.get("pc", {}).get("disk_max", DEFAULTS["pc"]["disk_max"]))
+    except (TypeError, ValueError):
+        n = DEFAULTS["pc"]["disk_max"]
+    return max(1, min(MAX_DISKS, n))
+
+
+def disk_hidden(cfg):
+    """Mount points the user does not want in the PC column."""
+    return [x for x in clean_list(cfg.get("pc", {}).get("disk_hide")) if x]
 
 
 def _day_index(token):
@@ -133,10 +153,8 @@ def storage_slots(cfg):
     return max(1, len(storage_pairs(cfg)))
 
 
-def design_height(cfg):
-    """Height (design px) the layout needs. 475 normally; taller when the server column gets extra
-    storage rows, so that apply_config can shrink everything a little instead of overflowing the window.
-    Numbers measured from the default layout: content 430 px of 455 px usable."""
+def _server_content(cfg):
+    """Height (px, at design scale) of the server column's content. Measured on the default layout: 430 px."""
     s = cfg.get("server", {})
     on = lambda k: bool(s.get("show_" + k, True))                 # noqa: E731
     delta = 0
@@ -152,8 +170,33 @@ def design_height(cfg):
         delta -= 30                                               # the whole "Storage" heading goes
     if not on("network"):
         delta -= 74
-    need = 430 + delta + 2 * 10 + 5                               # content + frame + a little air
-    return max(DEFAULT_H, need)
+    return 430 + delta
+
+
+def _pc_content(cfg, disks=1, battery=False, vram=False):
+    """Height (px, at design scale) of the PC column's content, same units as _server_content.
+    A heading bar costs 30, a bar row 25, a plain row 22, the title bar 50.
+    disks = drive rows that will be drawn; battery / vram = whether this machine has those rows."""
+    p = cfg.get("pc", {})
+    on = lambda k: bool(p.get("show_" + k, True))                 # noqa: E731
+    h = 50
+    if any(on(k) for k in ("cpu", "cpu_clock", "cpu_temp", "uptime")):
+        h += 30 + 2 + 25 * on("cpu") + 22 * sum(on(k) for k in ("cpu_clock", "cpu_temp", "uptime"))
+    if on("gpu_use") or on("gpu_temp") or (on("vram") and vram):
+        h += 30 + 2 + 22 * (on("gpu_use") + on("gpu_temp") + (on("vram") and vram))
+    if on("ram") or on("disk") or (on("battery") and battery):
+        h += 30 + 2 + 25 * on("ram") + 25 * (max(1, disks) if on("disk") else 0) + 22 * (on("battery") and battery)
+    if on("network"):
+        h += 30 + 2 + 44
+    return h
+
+
+def design_height(cfg, pc_disks=1, pc_battery=False, pc_vram=False):
+    """Height (design px) the layout needs. 475 normally; taller when a column gets extra rows (more storage
+    pools on the server, more drives on this PC), so that apply_config can shrink everything a little instead
+    of overflowing the window. Content + the frame (2 x 10) + a little air (5) of the taller column."""
+    need = max(_server_content(cfg), _pc_content(cfg, pc_disks, pc_battery, pc_vram)) + 2 * 10 + 5
+    return max(DESIGN_H, need)
 
 
 # ───────────────────────── config file ─────────────────────────
@@ -216,6 +259,9 @@ def load_config():
         pass
     except Exception as exc:                          # syntax error etc.
         print(f"config.toml problem ({path}): {exc} - using defaults", file=sys.stderr)
+    a = cfg["appearance"]
+    if (a.get("width"), a.get("height")) == LEGACY_DEFAULT_SIZE:   # the file still holds the old default size
+        a["width"], a["height"] = DEFAULT_W, DEFAULT_H
     return cfg
 
 
@@ -282,9 +328,11 @@ show_gpu_use   = {pc_show('gpu_use')}                 # GPU utilisation + clock
 show_gpu_temp  = {pc_show('gpu_temp')}
 show_vram      = {pc_show('vram')}                 # only exists on cards with their own memory
 show_ram       = {pc_show('ram')}
-show_disk      = {pc_show('disk')}
+show_disk      = {pc_show('disk')}                 # every mounted drive (see disk_max / disk_hide below)
 show_battery   = {pc_show('battery')}              # only exists on laptops
 show_network   = {pc_show('network')}
+disk_max       = {_val(disk_limit(cfg))}                      # drives listed at most; every mounted drive is found (USB sticks, data disks ...)
+disk_hide      = {_val(disk_hidden(cfg))}                      # mount points to leave out, e.g. ["/mnt/backup"]
 
 [weather]                                         # Open-Meteo, no API key needed
 display_name    = {_val(w['display_name'])}
@@ -302,7 +350,7 @@ layer   = {_val(p['layer'])}                   # Wayland: bottom (above wallpape
 
 [appearance]
 background_opacity = {_val(int(a['background_opacity']))}   # 0-100 (%), 100 = solid black
-width  = {_val(widget_size(cfg)[0])}                  # widget size in pixels; the default design is 795 x 475.
+width  = {_val(widget_size(cfg)[0])}                  # widget size in pixels; the default is 800 x 420.
 height = {_val(widget_size(cfg)[1])}                  # Everything inside scales with it (50 % to 300 %).
 """
 
@@ -340,8 +388,8 @@ def num(value, default=0.0):
 def size_pair(used, total):
     """GB numbers -> '120 / 500 GB' or '2.1 / 10.9 TB'."""
     if total >= 1024:
-        tb = lambda v: fmt(v / 1024, 2 if v < 1024 else 1)      # noqa: E731
-        return f"{tb(used)} / {tb(total)} TB"
+        d = 2 if total < 10 * 1024 else 1                        # one precision for both numbers: 0.88 / 1.82 TB
+        return f"{fmt(used / 1024, d)} / {fmt(total / 1024, d)} TB"
     return f"{fmt(used, 0 if total >= 100 else 1)} / {fmt(total, 0 if total >= 100 else 1)} GB"
 
 

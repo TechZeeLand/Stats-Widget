@@ -10,7 +10,7 @@
 ;;
 ;;  THIS FILE IS A TEMPLATE (eww.yuck.in). scripts/apply_config.py turns it into eww.yuck for the
 ;;  size chosen in the settings: {{x:249}} = 249 px scaled horizontally, {{y:50}} = scaled vertically,
-;;  {{f:14}} = scaled with the smaller of the two (fonts, icons). At the default 795 x 475 the numbers are unchanged.
+;;  {{f:14}} = scaled with the smaller of the two (fonts, icons). At the 795 x 475 design size the numbers are unchanged; the default window is 800 x 420.
 ;;
 ;;  Settings live in   ~/.config/stats-widget/config.toml   (or run: stats-widget config)
 ;;  Colours/fonts in   eww.scss          Window position + size in   window.yuck (generated)
@@ -39,7 +39,7 @@
   "python3 scripts/calendar_grid.py")
 
 (deflisten pc
-  :initial '{"cpu_title":"CPU","cpu_use":"N/A","cpu_p":0,"cpu_clock":"N/A","cpu_temp":"N/A","uptime":"N/A","gpu_title":"GPU","gpu_use":"N/A","gpu_temp":"N/A","has_vram":false,"vram":"N/A","ram":"N/A","ram_p":0,"disk":"N/A","disk_p":0,"has_battery":false,"battery":"","down":"N/A","up":"N/A","show_cpu":true,"show_cpu_clock":true,"show_cpu_temp":true,"show_uptime":true,"show_gpu_use":true,"show_gpu_temp":true,"show_vram":true,"show_ram":true,"show_disk":true,"show_battery":true,"show_network":true}'
+  :initial '{"cpu_title":"CPU","cpu_use":"N/A","cpu_p":0,"cpu_clock":"N/A","cpu_temp":"N/A","uptime":"N/A","gpu_title":"GPU","gpu_use":"N/A","gpu_temp":"N/A","has_vram":false,"vram":"N/A","ram":"N/A","ram_p":0,"disks":[],"has_battery":false,"battery":"","down":"N/A","up":"N/A","show_cpu":true,"show_cpu_clock":true,"show_cpu_temp":true,"show_uptime":true,"show_gpu_use":true,"show_gpu_temp":true,"show_vram":true,"show_ram":true,"show_disk":true,"show_battery":true,"show_network":true}'
   "python3 scripts/pcstats.py")
 
 ;; true while the mouse is over the sunrise/sunset strip (reveals humidity / rain / wind)
@@ -254,8 +254,10 @@
       (box :class "rows" :orientation "v" :space-evenly false
         (box :orientation "v" :space-evenly false :visible {pc.show_ram}
           (barrow :name "RAM:"  :val {pc.ram}  :pct {pc.ram_p}))
+        ;; one bar per mounted drive (scripts/drives.py); the layout is sized for the number found at start
         (box :orientation "v" :space-evenly false :visible {pc.show_disk}
-          (barrow :name "Disk:" :val {pc.disk} :pct {pc.disk_p}))
+          (for d in {pc.disks}
+            (barrow :name {d.name} :val {d.val} :pct {d.pct})))
         (box :orientation "v" :space-evenly false :visible {pc.show_battery && pc.has_battery}
           (row :name "Battery:" :val {pc.battery}))))
 
