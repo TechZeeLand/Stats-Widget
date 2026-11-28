@@ -160,14 +160,14 @@ def _server_content(cfg):
     delta = 0
     delta -= 22 * sum(1 for k in ("uptime", "cpu_clock", "temp", "swap") if not on(k))
     delta -= 25 * sum(1 for k in ("cpu", "ram") if not on(k))
-    if not any(on(k) for k in ("cpu", "temp", "ram", "swap")):
-        delta -= 30                                               # the whole "CPU & Memory" heading goes
+    if not any(on(k) for k in ("cpu", "temp", "cpu_clock")):
+        delta -= 30                                               # the whole CPU heading goes
     pools = storage_slots(cfg) if on("storage") else 0
     delta += (pools - 1) * 47                                     # one bar (25) + one status line (22) each
     if not on("system"):
         delta -= 25
-    if not on("system") and not on("storage"):
-        delta -= 30                                               # the whole "Storage" heading goes
+    if not any(on(k) for k in ("ram", "swap", "system", "storage")):
+        delta -= 30                                               # the whole "Memory & Storage" heading goes
     if not on("network"):
         delta -= 74
     return 430 + delta

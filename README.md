@@ -38,7 +38,7 @@ Every installer lives in [`distros/`](distros) and is a few readable lines.
 
 | Column | Shows |
 |---|---|
-| **Server Stats** | hostname (or your own name) + which address is in use, uptime, CPU clock, CPU %, temperature, RAM, swap, system disk, **any number of storage pools with RAID health** (mdadm degraded / rebuilding), network speed - every row and path configurable |
+| **Server Stats** | hostname (or your own name) + which address is in use, uptime, CPU % / temperature / clock, then a *Memory & Storage* section (RAM, swap, system disk, **any number of storage pools with RAID health** (mdadm degraded / rebuilding), network speed - every row and path configurable |
 | **Middle** | big clock with seconds and date, weather (Open-Meteo, no API key) with sunrise/sunset - hover for humidity, rain chance and wind - and a month calendar (your own week start and weekend) |
 | **PC Stats** | this computer: CPU (name auto-detected, clock), temperature, uptime, GPU (AMD / NVIDIA / Intel; VRAM only when the card has its own), RAM, **every mounted drive** (internal disks, data partitions, USB sticks), battery, network - **every row can be switched off** |
 

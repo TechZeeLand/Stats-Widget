@@ -3,6 +3,7 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 ### Changed
+- **Server column re-ordered**: the CPU clock now sits in the CPU block with usage and temperature (it was under Uptime); RAM and swap moved out of the CPU block into the storage section, which is now called **Memory & Storage** (RAM, swap, system disk, storage pools). The CPU block's heading falls back to "CPU" when the server reports no CPU name.
 - **Default size is now 800 × 420 px** (was 795 × 475). The layout is still drawn at 795 × 475 and scaled to the window; limits stay 50-300 % of that design (398-2385 × 238-1425 px). `stats-widget size 120%` is relative to the new default. A `config.toml` that still holds exactly the old default (795 × 475) switches to the new one automatically; any other size you chose is kept.
 - Storage sizes show one precision on both sides (`0.88 / 1.82 TB`, was `0.88 / 1.8 TB`).
 ### Added
@@ -16,6 +17,7 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - `stats.php` v3: `storage` list (kind, md array per mount, status per pool), `net_t` timestamp, `client_config`.
 - Server column shows the **server CPU name** (e.g. "Intel Core i3-6100") as the title of the *CPU & Memory* bar, like the PC column; `stats.php` returns `cpu_name`.
 ### Fixed
+- **PC GPU name** showed every variant of a chip ("Radeon RX 7900 XT/7900 XTX/7900 GRE"). The exact product is now looked up the way Mesa does it, by PCI device + revision id in libdrm's `amdgpu.ids`; without that file the chip name (e.g. "AMD Navi 31") is shown instead of a guess.
 - AMD APUs no longer get a VRAM row (they borrow system RAM); NVIDIA cards keep it and show *N/A* if `nvidia-smi` cannot read it.
 - NVIDIA: one unreadable value (`[N/A]` from `nvidia-smi`) blanked the whole GPU block; each value is now read on its own (and cached for 2 s).
 - `stats.php`: CPU core count is a single clean `/proc/cpuinfo` read again (it had gone back to a fragile newline test).

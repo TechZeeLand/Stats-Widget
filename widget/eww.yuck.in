@@ -94,27 +94,28 @@
     (minibar :text {server.title})
     (box :class "rows" :orientation "v" :space-evenly false
       (box :orientation "v" :space-evenly false :visible {server.show_uptime}
-        (row :name "Uptime:"    :val {server.uptime}))
-      (box :orientation "v" :space-evenly false :visible {server.show_cpu_clock}
-        (row :name "CPU clock:" :val {server.clock})))
+        (row :name "Uptime:"    :val {server.uptime})))
 
-    (box :orientation "v" :space-evenly false :visible {server.show_cpu || server.show_temp || server.show_ram || server.show_swap}
-      (minibar :text {server.cpu_name != "" ? server.cpu_name : "CPU & Memory"})
+    ;; CPU: usage bar, temperature and clock together (title = the server's CPU name)
+    (box :orientation "v" :space-evenly false :visible {server.show_cpu || server.show_temp || server.show_cpu_clock}
+      (minibar :text {server.cpu_name != "" ? server.cpu_name : "CPU"})
       (box :class "rows" :orientation "v" :space-evenly false
         (box :orientation "v" :space-evenly false :visible {server.show_cpu}
           (barrow :name "CPU:"  :val {server.cpu} :pct {server.cpu_p}))
         (box :orientation "v" :space-evenly false :visible {server.show_temp}
           (row :name "Temperature:" :val {server.temp}))
+        (box :orientation "v" :space-evenly false :visible {server.show_cpu_clock}
+          (row :name "CPU clock:" :val {server.clock}))))
+
+    ;; "Memory & Storage": RAM and swap, then the system disk, then one bar per storage pool (RAID, ZFS, a data
+    ;; disk ...). The pools and their names come from scripts/server.py; a pool with RAID health also gets a Status line.
+    (box :orientation "v" :space-evenly false :visible {server.show_ram || server.show_swap || server.show_system || server.show_storage}
+      (minibar :text "Memory & Storage")
+      (box :class "rows" :orientation "v" :space-evenly false
         (box :orientation "v" :space-evenly false :visible {server.show_ram}
           (barrow :name "RAM:"  :val {server.ram} :pct {server.ram_p}))
         (box :orientation "v" :space-evenly false :visible {server.show_swap}
-          (row :name "Swap:" :val {server.swap}))))
-
-    ;; "Storage": the system disk, then one bar per storage pool (RAID, ZFS, a data disk ...).
-    ;; The pools and their names come from scripts/server.py; a pool with RAID health also gets a Status line.
-    (box :orientation "v" :space-evenly false :visible {server.show_system || server.show_storage}
-      (minibar :text "Storage")
-      (box :class "rows" :orientation "v" :space-evenly false
+          (row :name "Swap:" :val {server.swap}))
         (box :orientation "v" :space-evenly false :visible {server.show_system}
           (barrow :name {server.system_name} :val {server.ssd} :pct {server.ssd_p}))
         (for p in {server.storage}

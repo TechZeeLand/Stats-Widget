@@ -114,6 +114,27 @@ def pick_gpu():
     return (cards[0][2], cards[0][3]) if cards else (None, None)
 
 
+AMDGPU_IDS = ("/usr/share/libdrm/amdgpu.ids", "/usr/local/share/libdrm/amdgpu.ids", "/usr/share/hwdata/amdgpu.ids")
+
+
+def amd_marketing_name(dev, ids_files=AMDGPU_IDS):
+    """The exact product name of an AMD card, e.g. 'AMD Radeon RX 7900 GRE', or None.
+    The PCI database only knows the chip: one device id covers RX 7900 XT, XTX and GRE, so lspci prints all
+    three. libdrm's amdgpu.ids (the file Mesa uses, so desktop tools agree) also keys on the revision id."""
+    device = (read(dev + "/device", "") or "").lower().replace("0x", "").strip()
+    revision = (read(dev + "/revision", "") or "").lower().replace("0x", "").strip()
+    if not device or not revision:
+        return None
+    for path in ids_files:
+        for line in (read(path, "") or "").splitlines():
+            if line.startswith("#") or "," not in line:
+                continue
+            parts = [x.strip() for x in line.split(",", 2)]
+            if len(parts) == 3 and parts[0].lower() == device and parts[1].lower() == revision:
+                return parts[2]
+    return None
+
+
 def gpu_title(card, vendor):
     fallback = {"0x10de": "NVIDIA Graphics", "0x1002": "AMD Graphics", "0x8086": "Intel Graphics"}
     if vendor == "0x10de" and shutil.which("nvidia-smi"):
@@ -124,6 +145,10 @@ def gpu_title(card, vendor):
                 return out.splitlines()[0]
         except Exception:
             pass
+    if vendor == "0x1002":
+        exact = amd_marketing_name(card + "/device")
+        if exact:
+            return exact
     slot = os.path.basename(os.path.realpath(card + "/device"))
     if shutil.which("lspci"):
         try:
@@ -135,6 +160,8 @@ def gpu_title(card, vendor):
                      "NVIDIA" if "NVIDIA" in vendor_name else
                      "Intel" if "Intel" in vendor_name else vendor_name)
             bracket = re.search(r"\[(.*)\]", device)
+            if bracket and "/" in bracket.group(1):          # one chip, several products (XT / XTX / GRE): don't guess
+                return f"{short} {device[:bracket.start()].strip() or bracket.group(1)}"
             return f"{short} {bracket.group(1) if bracket else device}"
         except Exception:
             pass

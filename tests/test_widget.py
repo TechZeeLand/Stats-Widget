@@ -692,5 +692,57 @@ class HotplugTests(unittest.TestCase):
         self.assertEqual(state["lines"][0], 1)
         self.assertEqual(state["lines"][-1], 2)            # the new drive shows up in the data right away
 
+
+class ServerLayoutAndGpuNameTests(unittest.TestCase):
+    def setUp(self):
+        self.tpl = (common.ROOT / "eww.yuck.in").read_text(encoding="utf-8")
+        self.server_col = self.tpl.split("(defwidget server-col")[1].split("COLUMN 2")[0]
+
+    def at(self, text):
+        return self.server_col.index(text)
+
+    def test_cpu_clock_sits_with_cpu_and_temperature(self):
+        self.assertLess(self.at("(barrow :name \"CPU:\""), self.at("(row :name \"Temperature:\""))
+        self.assertLess(self.at("(row :name \"Temperature:\""), self.at("server.clock"))
+        self.assertLess(self.at("server.clock"), self.at("Memory & Storage"))      # ...and above the memory section
+        self.assertGreater(self.at("server.clock"), self.at("server.cpu_name"))    # i.e. inside the CPU block, not under Uptime
+
+    def test_ram_and_swap_are_in_memory_and_storage_above_the_system_disk(self):
+        self.assertNotIn("CPU & Memory", self.server_col)
+        ms = self.at("Memory & Storage")
+        for later in ("server.ram", "server.swap", "server.system_name", "(for p in {server.storage}"):
+            self.assertGreater(self.at(later), ms)
+        self.assertLess(self.at("server.ram"), self.at("server.swap"))
+        self.assertLess(self.at("server.swap"), self.at("server.system_name"))
+        self.assertLess(self.at("server.system_name"), self.at("(for p in {server.storage}"))
+        self.assertLess(ms, self.at("minibar :text \"Network\""))
+
+    def test_height_model_follows_the_new_headings(self):
+        d = copy.deepcopy(common.DEFAULTS)
+        full = common._server_content(d)
+        self.assertEqual(full, 430)
+        d["server"].update(show_ram=False, show_swap=False, show_system=False, show_storage=False)
+        self.assertEqual(full - common._server_content(d), 25 + 22 + 25 + 47 + 30)   # RAM, swap, system, pool, heading
+        d2 = copy.deepcopy(common.DEFAULTS)
+        d2["server"].update(show_cpu=False, show_temp=False, show_cpu_clock=False)
+        self.assertEqual(full - common._server_content(d2), 25 + 22 + 22 + 30)     # CPU bar + temp + clock + heading
+
+    def test_amd_name_comes_from_amdgpu_ids_by_revision(self):
+        import pcstats
+        with tempfile.TemporaryDirectory() as t:
+            dev = Path(t) / "device"
+            dev.mkdir()
+            (dev / "device").write_text("0x744c\n")
+            ids = Path(t) / "amdgpu.ids"
+            ids.write_text("# comment\n1.0.0\n744C,\tC8,\tAMD Radeon RX 7900 XT\n744C,\tCC,\tAMD Radeon RX 7900 XTX\n"
+                           "744C,\tCE,\tAMD Radeon RX 7900 GRE\n")
+            for rev, name in (("0xce", "AMD Radeon RX 7900 GRE"), ("0xc8", "AMD Radeon RX 7900 XT"),
+                              ("0xcc", "AMD Radeon RX 7900 XTX")):
+                (dev / "revision").write_text(rev + "\n")
+                self.assertEqual(pcstats.amd_marketing_name(str(dev), (str(ids),)), name)
+            (dev / "revision").write_text("0x01\n")
+            self.assertIsNone(pcstats.amd_marketing_name(str(dev), (str(ids),)))              # unknown revision
+            self.assertIsNone(pcstats.amd_marketing_name(str(dev), (str(Path(t) / "nope"),)))  # no ids file
+
 if __name__ == "__main__":
     unittest.main()
