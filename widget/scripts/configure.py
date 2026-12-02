@@ -505,7 +505,7 @@ class Settings(Gtk.Window):
             ("Anchor", self.anchor, "Which screen corner/edge x and y are measured from."),
             ("X offset (px)", self.px, None),
             ("Y offset (px)", self.py, None),
-            ("Monitor", self.monitor, "0 = first screen, 1 = second … or a name such as DP-1."),
+            ("Monitor", self.monitor, "A name such as DP-1 is safest: numbers can shuffle after sleep. Run `stats-widget monitors` to list names."),
             ("Layer (Wayland)", self.layer, "bottom = above the wallpaper, below windows. Try “bg” or “overlay” if it is hidden."),
         ])
 

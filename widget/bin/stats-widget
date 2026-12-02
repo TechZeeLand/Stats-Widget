@@ -98,6 +98,16 @@ case "${1:-help}" in
   logs)         need_eww; "${EWW[@]}" logs ;;
   config|settings) exec python3 "$APP/scripts/configure.py" ;;
   move)         exec python3 "$APP/scripts/move.py" ;;
+  monitors)     python3 - <<'PY'
+import gi
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk
+d = Gdk.Display.get_default()
+for i in range(d.get_n_monitors()):
+    m = d.get_monitor(i); g = m.get_geometry()
+    print(f'{i}  {m.get_model()}  {g.width}x{g.height}+{g.x}+{g.y}')
+PY
+    ;;
   size)         exec python3 "$APP/scripts/resize.py" "${@:2}" ;;
   autostart)    autostart "${2:-}" ;;
   doctor)       doctor ;;
@@ -114,6 +124,7 @@ stats-widget $VERSION
   stats-widget reload         re-read config / theme without restarting scripts' network state
   stats-widget config         open the settings window
   stats-widget move           drag the widget to a new place (also: right-click the widget)
+  stats-widget monitors       list screens as "index  name  size" (use the name in config.toml)
   stats-widget size [120%|WxH|reset]   show or change the widget size (also: stats-widget config)
   stats-widget autostart on|off   start with your desktop session
   stats-widget doctor         check dependencies, fonts and server connectivity

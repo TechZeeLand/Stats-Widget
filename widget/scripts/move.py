@@ -20,6 +20,19 @@ except (ValueError, ImportError):
     GtkLayerShell = None
 
 SNAP = 14
+
+
+def monitor_index(display, value):
+    """Index of the monitor named in config (a number, or a name such as "DP-1" - the same name eww matches on).
+    Names are what survive sleep/wake: the numbering can be reshuffled when screens re-attach."""
+    value = str(value).strip()
+    n = display.get_n_monitors()
+    if value.lstrip("-").isdigit():
+        return int(value) if 0 <= int(value) < n else 0
+    for i in range(n):
+        if (display.get_monitor(i).get_model() or "") == value:
+            return i
+    return 0
 W, H = widget_size(load_config())          # the ghost has the same size as the widget
 
 
@@ -39,7 +52,7 @@ class Mover(Gtk.Window):
 
         monitor = str(p["monitor"])
         display = Gdk.Display.get_default()
-        mon_index = int(monitor) if monitor.lstrip("-").isdigit() and int(monitor) < display.get_n_monitors() else 0
+        mon_index = monitor_index(display, monitor)
         use_layer = GtkLayerShell is not None and GtkLayerShell.is_supported()
         if use_layer:
             # Same coordinate origin as the real widget (respects your panels), so what you see is what you get.
