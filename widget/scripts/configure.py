@@ -17,7 +17,7 @@ from gi.repository import GLib, Gtk  # noqa: E402
 
 from apply_config import apply  # noqa: E402
 from common import (ANCHORS, DEFAULT_H, DEFAULT_W, DESIGN_H, DESIGN_W, LAYERS, MAX_DISKS, MAX_SCALE, MAX_STORAGE,  # noqa: E402
-                    MIN_SCALE, PC_SHOW_KEYS, SHOW_KEYS, WEEKDAYS, clean_list, config_path, disk_hidden, disk_limit,
+                    MIN_SCALE, PC_SHOW_KEYS, _flag, SHOW_KEYS, WEEKDAYS, clean_list, config_path, disk_hidden, disk_limit,
                     load_config, reload_widget, rnd, save_config, storage_pairs, week_start, weekend_days, widget_size)
 from server import fetch, server_params  # noqa: E402
 
@@ -37,6 +37,15 @@ def spin(value, lo, hi, step=1, digits=0):
     s.set_digits(digits)
     s.set_value(value)
     return s
+
+
+SECTION_LABELS = (
+    ("server", "Server stats", "Left column. Switch it off if you have no server."),
+    ("clock", "Clock", "Middle column, top: time and date."),
+    ("weather", "Weather", "Middle column, middle."),
+    ("calendar", "Calendar", "Middle column, bottom: the month."),
+    ("pc", "PC stats", "Right column: this computer."),
+)
 
 
 def combo(options, current):
@@ -81,6 +90,7 @@ class Settings(Gtk.Window):
         self.add(box)
         nb = Gtk.Notebook()
         box.pack_start(nb, True, True, 0)
+        nb.append_page(scrolled(self.sections_page(c)), Gtk.Label(label="Sections"))
         nb.append_page(scrolled(self.server_page(c)), Gtk.Label(label="Server"))
         nb.append_page(scrolled(self.server_data_page(c)), Gtk.Label(label="Server data"))
         nb.append_page(scrolled(self.pc_data_page(c)), Gtk.Label(label="PC data"))
@@ -100,6 +110,26 @@ class Settings(Gtk.Window):
             bar.pack_end(b, False, False, 0)
         box.pack_start(bar, False, False, 0)
         self.connect("destroy", Gtk.main_quit)
+
+    # ───────────── Sections ─────────────
+    def sections_page(self, c):
+        lay = c.get("layout", {})
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=18)
+        outer.pack_start(Gtk.Label(xalign=0, wrap=True, label=(
+            "Choose which blocks of the widget exist. A block that is switched off is not drawn and its data is "
+            "not fetched (no server requests, no weather lookups); the window shrinks to fit what is left. "
+            "Everything is on by default.")), False, False, 0)
+        self.section_switches = {}
+        for key, label, hint in SECTION_LABELS:
+            sw = Gtk.Switch(active=_flag(lay.get("show_" + key)), halign=Gtk.Align.START)
+            self.section_switches[key] = sw
+            row = Gtk.Box(spacing=12)
+            row.pack_start(sw, False, False, 0)
+            text = Gtk.Label(xalign=0, wrap=True)
+            text.set_markup(f"<b>{label}</b>\n<small>{hint}</small>")
+            row.pack_start(text, True, True, 0)
+            outer.pack_start(row, False, False, 4)
+        return outer
 
     # ───────────── Server ─────────────
     def server_page(self, c):
@@ -545,6 +575,7 @@ class Settings(Gtk.Window):
             **{f"show_{k}": sw.get_active() for k, sw in self.show_switches.items()})
         c["general"].update(week_start=WEEKDAYS[max(0, self.week_start.get_active())],
                             weekend=[WEEKDAYS[i] for i, b in enumerate(self.weekend) if b.get_active()])
+        c.setdefault("layout", {}).update({f"show_{k}": sw.get_active() for k, sw in self.section_switches.items()})
         c.setdefault("pc", {}).update({f"show_{k}": sw.get_active() for k, sw in self.pc_switches.items()})
         c["pc"].update(disk_max=int(self.disk_max.get_value()), disk_hide=[x for x in clean_list(self.disk_hide.get_text()) if x])
         c["weather"].update(
@@ -558,6 +589,9 @@ class Settings(Gtk.Window):
             monitor=(lambda m: int(m) if m.lstrip("-").isdigit() else (m or 0))(self.monitor.get_text().strip()), layer=self.layer.get_active_text())
 
     def on_save(self, _b):
+        if not any(sw.get_active() for sw in self.section_switches.values()):
+            self.status.set_text("Switch at least one block on (to stop the widget completely: stats-widget stop)")
+            return
         self.collect()
         save_config(self.cfg)
         apply()

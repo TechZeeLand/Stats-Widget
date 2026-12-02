@@ -14,6 +14,10 @@ except ModuleNotFoundError:           # older Python (RHEL 9, Ubuntu 22.04): tin
 ROOT = Path(__file__).resolve().parent.parent            # the widget folder (has eww.yuck)
 CACHE = Path.home() / ".cache" / "stats-widget"
 
+# The five blocks of the widget, each of which can be switched off in config.toml ([layout] show_*).
+SECTIONS = ("server", "clock", "weather", "calendar", "pc")
+MID_PARTS = ("clock", "weather", "calendar")             # the three parts of the middle column, top to bottom
+
 DEFAULTS = {
     "general": {"use_24h": False, "week_start": "sun", "weekend": ["fri", "sat"]},
     "server": {
@@ -40,6 +44,8 @@ DEFAULTS = {
         "show_storage": True,
         "show_network": True,
     },
+    # Which blocks of the widget exist at all. Everything is on by default.
+    "layout": {f"show_{k}": True for k in SECTIONS},
     # What the PC Stats column shows: one switch per row (a block whose rows are all off disappears).
     "pc": {**{f"show_{k}": True for k in ("cpu", "cpu_clock", "cpu_temp", "uptime", "gpu_use", "gpu_temp", "vram",
                                           "ram", "disk", "battery", "network")},
@@ -191,12 +197,49 @@ def _pc_content(cfg, disks=1, battery=False, vram=False):
     return h
 
 
+def _flag(value, default=True):
+    """true / false, also tolerating "false", "no", "off", "0" written as text."""
+    if isinstance(value, str):
+        return value.strip().lower() not in ("false", "no", "off", "0", "")
+    return default if value is None else bool(value)
+
+
+def section_flags(cfg):
+    """{'server': True, 'clock': True, 'weather': True, 'calendar': True, 'pc': True} from [layout].
+    A switch that is missing counts as on. If every block is off there would be nothing to draw, so all
+    come back on (apply_config prints a warning)."""
+    lay = cfg.get("layout", {}) if isinstance(cfg.get("layout"), dict) else {}
+    flags = {k: _flag(lay.get("show_" + k)) for k in SECTIONS}
+    return flags if any(flags.values()) else {k: True for k in SECTIONS}
+
+
+def _mid_content(cfg):
+    """Height (design px) of the middle column's content: clock 108, weather 145, calendar 191, and a 5 px
+    divider between neighbouring parts. All three on = 454."""
+    on = section_flags(cfg)
+    heights = [h for k, h in (("clock", 108), ("weather", 145), ("calendar", 191)) if on[k]]
+    return sum(heights) + 5 * max(0, len(heights) - 1)
+
+
+def column_needs(cfg, pc_disks=1, pc_battery=False, pc_vram=False):
+    """{'server': px, 'mid': px, 'pc': px} - content height + frame + air of each column that is switched on."""
+    on = section_flags(cfg)
+    needs = {}
+    if on["server"]:
+        needs["server"] = _server_content(cfg) + 25
+    if any(on[k] for k in MID_PARTS):
+        needs["mid"] = _mid_content(cfg) + 25
+    if on["pc"]:
+        needs["pc"] = _pc_content(cfg, pc_disks, pc_battery, pc_vram) + 25
+    return needs
+
+
 def design_height(cfg, pc_disks=1, pc_battery=False, pc_vram=False):
     """Height (design px) the layout needs. 475 normally; taller when a column gets extra rows (more storage
     pools on the server, more drives on this PC), so that apply_config can shrink everything a little instead
     of overflowing the window. Content + the frame (2 x 10) + a little air (5) of the taller column."""
-    need = max(_server_content(cfg), _pc_content(cfg, pc_disks, pc_battery, pc_vram)) + 2 * 10 + 5
-    return max(DESIGN_H, need)
+    needs = column_needs(cfg, pc_disks, pc_battery, pc_vram)
+    return max(DESIGN_H, needs.get("server", 0), needs.get("pc", 0))      # (a hidden column costs nothing)
 
 
 # ───────────────────────── config file ─────────────────────────
@@ -289,6 +332,15 @@ def render_config(cfg):
 use_24h    = {_val(g['use_24h'])}                  # false = 3:07   true = 15:07
 week_start = {_val(WEEKDAYS[week_start(cfg)])}                  # first day of the calendar week: mon tue wed thu fri sat sun
 weekend    = {_val([WEEKDAYS[i] for i in weekend])}   # days drawn in red (any of the seven; [] = none)
+
+[layout]                                          # which blocks of the widget exist (true / false) - all on by default
+show_server   = {_val(_flag(cfg.get('layout', {}).get('show_server')))}                  # left column: Server Stats (turn off if you have no server)
+show_clock    = {_val(_flag(cfg.get('layout', {}).get('show_clock')))}                  # middle column, top: time and date
+show_weather  = {_val(_flag(cfg.get('layout', {}).get('show_weather')))}                  # middle column, middle: weather
+show_calendar = {_val(_flag(cfg.get('layout', {}).get('show_calendar')))}                  # middle column, bottom: month calendar
+show_pc       = {_val(_flag(cfg.get('layout', {}).get('show_pc')))}                  # right column: PC Stats
+# Hidden blocks are not drawn and their data is not fetched. The window shrinks to fit what is left
+# (width / height under [appearance] are the size with everything on).
 
 [server]
 # stats.php addresses, tried in this order. The first that answers is used; while a later one is

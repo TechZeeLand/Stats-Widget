@@ -12,6 +12,10 @@
 ;;  size chosen in the settings: {{x:249}} = 249 px scaled horizontally, {{y:50}} = scaled vertically,
 ;;  {{f:14}} = scaled with the smaller of the two (fonts, icons). At the 795 x 475 design size the numbers are unchanged; the default window is 800 x 420.
 ;;
+;;  Blocks that are switched off in config.toml ([layout] show_*) are cut out here: whole-line comments
+;;  ;;@if <names> ... ;;@else ... ;;@endif are read by render_sections() in apply_config.py (names: server clock
+;;  weather calendar pc, and mid = any of the three middle parts). Hidden blocks cost nothing: no script is started.
+;;
 ;;  Settings live in   ~/.config/stats-widget/config.toml   (or run: stats-widget config)
 ;;  Colours/fonts in   eww.scss          Window position + size in   window.yuck (generated)
 ;; ═══════════════════════════════════════════════════════════════════════════
@@ -22,28 +26,40 @@
 ;; Each `deflisten` starts a script ONCE; every JSON line it prints becomes the new value.
 ;; `:initial` is shown until the first line arrives.
 
+;;@if clock
 (deflisten clock
   :initial '{"time":"--:--","sec":"--","date":""}'
   "python3 scripts/clock.py")
+;;@endif
 
+;;@if server
 (deflisten server
   :initial '{"ok":false,"title":"Connecting…","uptime":"N/A","clock":"N/A","cpu":"N/A","cpu_p":0,"temp":"N/A","cpu_name":"","ram":"N/A","ram_p":0,"swap":"N/A","system_name":"System:","ssd":"N/A","ssd_p":0,"storage":[],"down":"N/A","up":"N/A","show_uptime":true,"show_cpu_clock":true,"show_cpu":true,"show_temp":true,"show_ram":true,"show_swap":true,"show_system":true,"show_storage":true,"show_network":true}'
   "python3 scripts/server.py")
+;;@endif
 
+;;@if weather
 (deflisten weather
   :initial '{"ok":false,"city":"","temp":"--°","phrase":"","icon":"help_outline","sunrise":"--","sunset":"--","humidity":"--","precip":"--","wind":"--","wind_icon":"south"}'
   "python3 scripts/weather.py")
+;;@endif
 
+;;@if calendar
 (deflisten cal
   :initial '{"title":"","heads":[],"weeks":[]}'
   "python3 scripts/calendar_grid.py")
+;;@endif
 
+;;@if pc
 (deflisten pc
   :initial '{"cpu_title":"CPU","cpu_use":"N/A","cpu_p":0,"cpu_clock":"N/A","cpu_temp":"N/A","uptime":"N/A","gpu_title":"GPU","gpu_use":"N/A","gpu_temp":"N/A","has_vram":false,"vram":"N/A","ram":"N/A","ram_p":0,"disks":[],"has_battery":false,"battery":"","down":"N/A","up":"N/A","show_cpu":true,"show_cpu_clock":true,"show_cpu_temp":true,"show_uptime":true,"show_gpu_use":true,"show_gpu_temp":true,"show_vram":true,"show_ram":true,"show_disk":true,"show_battery":true,"show_network":true}'
   "python3 scripts/pcstats.py")
+;;@endif
 
 ;; true while the mouse is over the sunrise/sunset strip (reveals humidity / rain / wind)
+;;@if weather
 (defvar wx_hover false)
+;;@endif
 
 
 ;; ───────────────────────────── ROOT ─────────────────────────────
@@ -52,9 +68,16 @@
 (defwidget stats-widget []
   (eventbox :onrightclick "python3 scripts/move.py &"
     (box :class "root" :orientation "h" :space-evenly false
+      ;;@if server
       (server-col)
+      ;;@endif
+      ;;@if mid
       (middle-col)
-      (pc-col))))
+      ;;@endif
+      ;;@if pc
+      (pc-col)
+      ;;@endif
+      )))
 
 
 ;; ───────────────────────────── SMALL BUILDING BLOCKS ─────────────────────────────
@@ -87,6 +110,7 @@
 
 ;; ───────────────────────────── COLUMN 1 : SERVER ─────────────────────────────
 
+;;@if server
 (defwidget server-col []
   (box :class "col col-server ${server.ok ? '' : 'offline'}" :orientation "v" :space-evenly false :width {{c1}}
     (bigbar :text "Server Stats" :h {{y:50}})
@@ -130,30 +154,47 @@
         (row :name "Download:" :val {server.down})
         (row :name "Upload:"   :val {server.up})))))
 
+;;@endif
 
 ;; ───────────────────────────── COLUMN 2 : CLOCK + WEATHER + CALENDAR ─────────────────────────────
 
+;;@if mid
 (defwidget middle-col []
-  (box :class "col col-mid" :orientation "v" :space-evenly false :width {{c2}}
+  (box :class "col col-mid@first:mid@" :orientation "v" :space-evenly false :width {{c2}}
+    ;; Each part can be switched off ([layout] show_clock / show_weather / show_calendar); a 5 px divider
+    ;; is drawn only between two parts that are both shown.
     ;; --- clock -------------------------------------------------------------
+    ;;@if clock
     (box :class "clock-area" :orientation "h" :space-evenly false :height {{y:108}}
       (overlay :hexpand true
         (label :class "clock-time" :hexpand true :text {clock.time})
         (label :class "clock-date" :halign "center" :valign "end" :text {clock.date}))
       (box :class "sec-box" :valign "end" :halign "end" :width {{x:55}} :height {{y:55}}
         (label :class "sec-text" :hexpand true :text {clock.sec})))
+    ;;@endif
+    ;;@if clock and (weather or calendar)
     (box :class "divider" :height {{y:5}})
+    ;;@endif
 
     ;; --- weather -----------------------------------------------------------
+    ;;@if weather
     (weather-section)
+    ;;@endif
+    ;;@if weather and calendar
     (box :class "divider" :height {{y:5}})
+    ;;@endif
 
     ;; --- calendar ----------------------------------------------------------
-    (calendar-section)))
+    ;;@if calendar
+    (calendar-section)
+    ;;@endif
+    ))
+;;@endif
 
 ;; The weather block uses an `overlay`: the first child only gives the size,
 ;; every other child is placed with margin-left / margin-top (like Rainmeter's X / Y).
 ;; The weather picture is a glyph of the bundled Material Icons font (weather.icon = glyph name).
+;;@if weather
 (defwidget weather-section []
   (overlay
     (box :width {{x:260}} :height {{y:145}})
@@ -172,8 +213,10 @@
            :style "margin-left: {{x:141}}px; margin-top: {{y:12}}px;" :text {weather.temp})
 
     (weather-strip)))
+;;@endif
 
 ;; strip, centred under the weather block: sunrise + sunset  ->  (hover)  humidity + rain chance + wind
+;;@if weather
 (defwidget weather-strip []
   (box :halign "start" :valign "start" :style "margin-top: {{y:112}}px;"
     (eventbox :width {{x:260}} :height {{y:20}} :class "wx-strip"
@@ -197,7 +240,9 @@
           (label :class "gap" :text "")
           (label :class "ico" :text {weather.wind_icon})
           (label :class "wx-small" :text {weather.wind}))))))
+;;@endif
 
+;;@if calendar
 (defwidget calendar-section []
   (box :orientation "v" :space-evenly false
     (box :class "month-bar" :height {{y:32}}
@@ -218,11 +263,13 @@
               (box :class "day ${d.c}" :halign "center" :valign "center" :width {{x:25}} :height {{y:20}}
                 (label :hexpand true :text {d.d})))))))))
 
+;;@endif
 
 ;; ───────────────────────────── COLUMN 3 : THIS PC ─────────────────────────────
 
+;;@if pc
 (defwidget pc-col []
-  (box :class "col col-pc" :orientation "v" :space-evenly false :width {{c3}}
+  (box :class "col col-pc@first:pc@" :orientation "v" :space-evenly false :width {{c3}}
     (bigbar :text "PC Stats" :h {{y:50}})
 
     ;; every block and every row can be switched off in config.toml ([pc] show_*) / `stats-widget config` -> PC data;
@@ -267,3 +314,4 @@
       (box :class "rows" :orientation "v" :space-evenly false
         (row :name "Download:" :val {pc.down})
         (row :name "Upload:"   :val {pc.up})))))
+;;@endif

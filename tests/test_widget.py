@@ -744,5 +744,126 @@ class ServerLayoutAndGpuNameTests(unittest.TestCase):
             self.assertIsNone(pcstats.amd_marketing_name(str(dev), (str(ids),)))              # unknown revision
             self.assertIsNone(pcstats.amd_marketing_name(str(dev), (str(Path(t) / "nope"),)))  # no ids file
 
+class LayoutSectionTests(unittest.TestCase):
+    """[layout] show_* : server, clock, weather, calendar and pc can each be switched off."""
+
+    def setUp(self):
+        import apply_config
+        self.ac = apply_config
+        self.tpl = (common.ROOT / "eww.yuck.in").read_text(encoding="utf-8")
+        self.facts = (1, False, False)
+
+    def cfg(self, **off):
+        c = copy.deepcopy(common.DEFAULTS)
+        c["layout"].update({f"show_{k}": False for k in off})
+        return c
+
+    def render(self, **off):
+        c = self.cfg(**off)
+        return self.ac.render_layout(self.tpl, 800, 420, common.design_height(c, *self.facts), common.section_flags(c))
+
+    def test_everything_is_on_by_default(self):
+        self.assertEqual(common.section_flags(common.DEFAULTS), {k: True for k in common.SECTIONS})
+        self.assertEqual(common.section_flags({}), {k: True for k in common.SECTIONS})   # old config without [layout]
+        out = self.render()
+        for part in ("(server-col)", "(middle-col)", "(pc-col)", "(weather-section)", "(calendar-section)", "clock-area"):
+            self.assertIn(part, out)
+
+    def test_default_window_is_unchanged(self):
+        self.assertEqual(self.ac.window_size(common.DEFAULTS, self.facts), (800, 420))
+
+    def test_every_combination_renders_cleanly(self):
+        import itertools
+        import re
+        for combo in itertools.product((True, False), repeat=5):
+            if not any(combo):
+                continue
+            c = copy.deepcopy(common.DEFAULTS)
+            c["layout"].update({f"show_{k}": v for k, v in zip(common.SECTIONS, combo)})
+            flags = common.section_flags(c)
+            out = self.ac.render_layout(self.tpl, 800, 420, common.design_height(c, *self.facts), flags)
+            code = re.sub(r'"(?:[^"\\]|\\.)*"', '""', "\n".join(l.split(";;")[0] for l in out.splitlines()))
+            self.assertEqual(code.count("("), code.count(")"), flags)
+            self.assertNotIn("{{", out)
+            self.assertIsNone(re.search(r"^\s*;;@", out, re.M), flags)
+            self.assertNotIn("@first", out)
+            for var, key in (("server.", "server"), ("clock.", "clock"), ("weather.", "weather"),
+                             ("cal.", "calendar"), ("pc.", "pc")):
+                if not flags[key]:                       # nothing may refer to data that is no longer fetched
+                    self.assertIsNone(re.search(r"[{ (!]" + re.escape(var), code), (flags, var))
+                    self.assertNotIn(f"(deflisten {var[:-1]}\n", out)
+
+    def test_switched_off_blocks_start_no_script(self):
+        out = self.render(server=True, weather=True)
+        self.assertNotIn("scripts/server.py", out)
+        self.assertNotIn("scripts/weather.py", out)
+        self.assertIn("scripts/pcstats.py", out)
+        self.assertIn("scripts/calendar_grid.py", out)
+
+    def test_middle_parts_and_dividers(self):
+        divider = lambda out: out.count(':class "divider"')   # noqa: E731
+        self.assertEqual(divider(self.render()), 2)
+        self.assertEqual(divider(self.render(calendar=True)), 1)
+        self.assertEqual(divider(self.render(clock=True)), 1)
+        self.assertEqual(divider(self.render(weather=True)), 1)
+        self.assertEqual(divider(self.render(clock=True, weather=True)), 0)
+        self.assertEqual(divider(self.render(clock=True, calendar=True)), 0)
+        out = self.render(clock=True, weather=True, calendar=True)      # the whole middle column goes
+        self.assertNotIn("(middle-col)", out)
+        self.assertNotIn("(deflisten clock", out)
+
+    def test_leftmost_visible_column_has_no_separator(self):
+        self.assertNotIn("col-mid first", self.render())
+        self.assertNotIn("col-pc first", self.render())
+        self.assertIn('col col-mid first"', self.render(server=True))
+        self.assertIn('col col-pc first"', self.render(server=True, clock=True, weather=True, calendar=True))
+        self.assertIn('col col-pc"', self.render(server=True))
+
+    def test_window_shrinks_with_what_is_left(self):
+        full_w, full_h = self.ac.window_size(common.DEFAULTS, self.facts)
+        no_server_w, no_server_h = self.ac.window_size(self.cfg(server=True), self.facts)
+        self.assertLess(no_server_w, full_w)
+        self.assertEqual(no_server_h, full_h)                    # the middle column is the tallest
+        only_pc_w, only_pc_h = self.ac.window_size(self.cfg(server=True, clock=True, weather=True, calendar=True), self.facts)
+        self.assertLess(only_pc_w, no_server_w)
+        self.assertLess(only_pc_h, full_h)                       # the PC column is shorter than the middle one
+        clock_w, clock_h = self.ac.window_size(self.cfg(server=True, weather=True, calendar=True, pc=True), self.facts)
+        self.assertLess(clock_h, 150)                            # a clock on its own is a small window
+        self.assertEqual(clock_w, 2 * 10 + 265)                  # frame + one column at the default scale
+
+    def test_scale_does_not_change_when_blocks_are_hidden(self):
+        sx, sy, sf = self.ac.factors(800, 420, common.design_height(common.DEFAULTS, *self.facts))
+        c = self.cfg(server=True)
+        self.assertEqual(self.ac.factors(800, 420, common.design_height(c, *self.facts)), (sx, sy, sf))
+
+    def test_hidden_server_does_not_squeeze_the_rest(self):
+        c = copy.deepcopy(common.DEFAULTS)
+        c["server"]["storage_paths"] = ["/a", "/b", "/c", "/d"]
+        self.assertGreater(common.design_height(c), 475)         # four pools need room ...
+        c["layout"]["show_server"] = False
+        self.assertEqual(common.design_height(c), 475)           # ... unless there is no server column
+
+    def test_all_off_falls_back_to_all_on(self):
+        c = self.cfg(server=True, clock=True, weather=True, calendar=True, pc=True)
+        self.assertEqual(common.section_flags(c), {k: True for k in common.SECTIONS})
+
+    def test_switch_values_written_as_text_are_understood(self):
+        c = copy.deepcopy(common.DEFAULTS)
+        c["layout"].update(show_server="false", show_pc="no", show_clock="true")
+        self.assertEqual(common.section_flags(c), {"server": False, "clock": True, "weather": True,
+                                                   "calendar": True, "pc": False})
+
+    def test_config_roundtrip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.environ["STATS_WIDGET_CONFIG"] = str(Path(tmp) / "config.toml")
+            c = self.cfg(server=True, calendar=True)
+            common.save_config(c)
+            text = common.config_path().read_text(encoding="utf-8")
+            self.assertIn("show_server   = false", text)
+            self.assertIn("show_clock    = true", text)
+            self.assertEqual(common.section_flags(common.load_config()),
+                             {"server": False, "clock": True, "weather": True, "calendar": False, "pc": True})
+
+
 if __name__ == "__main__":
     unittest.main()

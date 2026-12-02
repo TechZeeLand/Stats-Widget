@@ -9,6 +9,13 @@ use_24h = false
 week_start = "sun"            # mon tue wed thu fri sat sun
 weekend    = ["fri", "sat"]   # drawn red; any days, [] = none
 
+[layout]                      # which blocks exist - all true by default
+show_server   = true          # left column: Server Stats (false if you have no server)
+show_clock    = true          # middle column, top: time and date
+show_weather  = true          # middle column, middle
+show_calendar = true          # middle column, bottom
+show_pc       = true          # right column: PC Stats
+
 [server]
 urls   = ["http://192.168.0.123/stats.php", "http://rayaz.netbird.cloud/stats.php"]
 labels = ["Home network", "Remote (NetBird)"]
@@ -88,6 +95,15 @@ height = 420
 > Extra storage rows and extra drives need vertical room: with more than one the whole layout is shrunk a little so it still fits the window
 > (raise *Size %* to compensate). Hidden rows give the room back.
 > The server may refuse widget-chosen paths (`allow_client_config = false` in `stats.config.php`); then the server's own settings apply.
+
+## Turning blocks off
+
+Set any `[layout]` switch to `false` (or use the **Sections** tab in `stats-widget config`) and run `stats-widget restart`.
+The block is not drawn and its data is not fetched: no server requests without a server, no weather lookups without
+weather. The separators close up, and the window shrinks to fit what is left: a missing column takes its width away, and
+when the remaining columns are shorter the window gets shorter too. `width` / `height` under `[appearance]` are the size
+with every block on, so the scale of everything stays the same. If you switch every block off, all of them stay on
+(use `stats-widget stop` to stop the widget).
 
 ## Moving the widget
 Right-click the widget → drag the ghost → **Enter** (or double-click) to save, **Esc** to cancel, arrow keys nudge (Shift = 10 px).

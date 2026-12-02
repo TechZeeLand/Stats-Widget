@@ -39,6 +39,10 @@ $font:     "Alata", sans-serif;
 .col-mid, .col-pc {
   border-left: sf(5) solid $fg;
 }
+// the leftmost column that is shown (a hidden Server column) already sits next to the frame
+.col-mid.first, .col-pc.first {
+  border-left: none;
+}
 
 // ── bars ────────────────────────────────────────────────────────────────
 .bigbar {

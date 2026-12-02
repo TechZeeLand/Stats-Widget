@@ -10,8 +10,8 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
-from common import load_config, reload_widget, save_config, widget_size  # noqa: E402
-from apply_config import apply  # noqa: E402
+from common import load_config, reload_widget, save_config  # noqa: E402
+from apply_config import apply, window_size  # noqa: E402
 
 try:
     gi.require_version("GtkLayerShell", "0.1")
@@ -33,7 +33,7 @@ def monitor_index(display, value):
         if (display.get_monitor(i).get_model() or "") == value:
             return i
     return 0
-W, H = widget_size(load_config())          # the ghost has the same size as the widget
+W, H = window_size(load_config())          # the ghost has the same size as the widget (smaller when blocks are off)
 
 
 class Mover(Gtk.Window):
