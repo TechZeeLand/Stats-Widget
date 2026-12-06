@@ -10,9 +10,13 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+import warnings
+
 import gi
 
+warnings.filterwarnings("ignore", category=DeprecationWarning)      # GTK 3 widgets that newer GTK marks as old
 gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 import themes  # noqa: E402

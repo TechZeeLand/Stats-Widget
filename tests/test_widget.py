@@ -9,6 +9,7 @@ import unittest.mock
 from datetime import date
 from pathlib import Path
 
+os.environ["STATS_WIDGET_OFFLINE"] = "1"          # tests never start background downloads
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "widget" / "scripts"))
 import common  # noqa: E402
 

@@ -159,15 +159,16 @@ def icon_plan(look):
 
 
 def font_hint(look):
-    """Print a hint when the theme's font is a TZL font that is not installed yet (the bundled Alata shows meanwhile)."""
+    """If the theme's font is a TZL font that is not installed yet, fetch it in the background (Alata shows meanwhile)."""
     try:
         import fonts
         missing = fonts.missing_for(look["families"])
     except Exception:
         return
     if missing:
-        print(f"stats-widget: font(s) not installed yet: {', '.join(missing)} - showing the bundled font for now. "
-              "Install with: stats-widget fonts", file=sys.stderr)
+        print(f"stats-widget: downloading font(s) in the background: {', '.join(missing)} (the widget restarts by "
+              "itself when they are ready; bundled font meanwhile)", file=sys.stderr)
+        fonts.spawn_auto()
 
 
 def apply():

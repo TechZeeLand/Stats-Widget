@@ -138,7 +138,46 @@ def missing_for(families):
     return [f for f in want if f not in known]
 
 
+def auto(log=print):
+    """Background job started by the widget: install the current theme's missing fonts, then restart the widget so
+    it picks them up. Tries at most once every 30 minutes (offline machines are not hammered)."""
+    import time
+
+    import themes
+    from common import CACHE, ROOT, load_config
+    stamp = CACHE / "fonts-auto.stamp"
+    try:
+        if time.time() - stamp.stat().st_mtime < 1800:
+            return 0
+    except OSError:
+        pass
+    families = themes.resolve(load_config())["families"]
+    missing = missing_for(families)
+    if not missing:
+        return 0
+    CACHE.mkdir(parents=True, exist_ok=True)
+    stamp.touch()
+    done, _failed = install(missing, log=log)
+    if done:
+        stamp.unlink(missing_ok=True)
+        exe = ROOT / "bin" / "stats-widget"
+        if subprocess.run([str(exe), "status"], capture_output=True).returncode == 0:
+            subprocess.run([str(exe), "restart"], capture_output=True)       # a running widget only sees new fonts after a restart
+    return 0
+
+
+def spawn_auto():
+    """Start auto() detached, so starting the widget never waits for the network."""
+    import os
+    if os.environ.get("STATS_WIDGET_OFFLINE"):
+        return
+    subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--auto"], stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
 def main(argv):
+    if argv[:1] == ["--auto"]:
+        return auto(log=lambda *_: None)
     import themes
     from common import load_config
     look = themes.resolve(load_config())
