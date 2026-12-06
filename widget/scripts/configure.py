@@ -13,7 +13,9 @@ from pathlib import Path
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import GLib, Gtk  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+
+import themes  # noqa: E402
 
 from apply_config import apply  # noqa: E402
 from common import (ANCHORS, DEFAULT_H, DEFAULT_W, DESIGN_H, DESIGN_W, LAYERS, MAX_DISKS, MAX_SCALE, MAX_STORAGE,  # noqa: E402
@@ -91,6 +93,7 @@ class Settings(Gtk.Window):
         nb = Gtk.Notebook()
         box.pack_start(nb, True, True, 0)
         nb.append_page(scrolled(self.sections_page(c)), Gtk.Label(label="Sections"))
+        nb.append_page(scrolled(self.theme_page(c)), Gtk.Label(label="Theme"))
         nb.append_page(scrolled(self.server_page(c)), Gtk.Label(label="Server"))
         nb.append_page(scrolled(self.server_data_page(c)), Gtk.Label(label="Server data"))
         nb.append_page(scrolled(self.pc_data_page(c)), Gtk.Label(label="PC data"))
@@ -130,6 +133,290 @@ class Settings(Gtk.Window):
             row.pack_start(text, True, True, 0)
             outer.pack_start(row, False, False, 4)
         return outer
+
+
+    # ───────────── Theme ─────────────
+    ICON_CHOICES = (("", "Theme default"), ("material", "Material (bundled, works offline)"),
+                    ("tzl", "TechZeeLand (icons.rayaz.org, downloaded once)"))
+
+    def theme_page(self, c):
+        a = c["appearance"]
+        self.theme_keys = themes.theme_names()
+        look = themes.resolve(c)
+        self.color_overrides = {k: v for k, v in (c.get("colors") or {}).items()
+                                if k in themes.COLOR_KEYS and themes.parse_color(v) is not None}
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin=18)
+        outer.pack_start(Gtk.Label(xalign=0, wrap=True, label=(
+            f"{len(self.theme_keys)} looks to choose from. Pick one, adjust anything below if you like, then Save && Apply."
+            .replace("&&", "&"))), False, False, 0)
+
+        self.theme_combo = Gtk.ComboBoxText()
+        for key in self.theme_keys:
+            t = themes.THEMES[key]
+            self.theme_combo.append_text(f"{t['name']}   ({t['mode']})")
+        self.theme_combo.set_active(self.theme_keys.index(look["key"]))
+        self.theme_desc = Gtk.Label(xalign=0, wrap=True)
+        self.theme_desc.get_style_context().add_class("dim-label")
+        outer.pack_start(self.theme_combo, False, False, 0)
+        outer.pack_start(self.theme_desc, False, False, 0)
+
+        self.preview = Gtk.DrawingArea()
+        self.preview.set_size_request(470, 200)
+        self.preview.connect("draw", self.on_preview_draw)
+        outer.pack_start(self.preview, False, False, 4)
+
+        fam = ["", *themes.TZL_FONTS, "DejaVu Sans Mono"]
+        self.font_body = Gtk.ComboBoxText.new_with_entry()
+        self.font_title = Gtk.ComboBoxText.new_with_entry()
+        for box, value in ((self.font_body, a.get("font", "")), (self.font_title, a.get("title_font", ""))):
+            for f in fam:
+                box.append_text(f)
+            box.get_child().set_placeholder_text("theme's own font")
+            box.get_child().set_text(str(value or ""))
+            box.get_child().connect("changed", self.on_theme_changed)
+        self.font_scale = spin(int(float(a.get("font_scale", 100) or 100)), 50, 200, 5)
+        self.icon_combo = Gtk.ComboBoxText()
+        for _v, label in self.ICON_CHOICES:
+            self.icon_combo.append_text(label)
+        cur = str(a.get("icons", "") or "").lower()
+        self.icon_combo.set_active(next((i for i, (v, _l) in enumerate(self.ICON_CHOICES) if v == cur), 0))
+        self.font_scale.connect("value-changed", self.on_theme_changed)
+
+        self.fetch_btn = Gtk.Button(label="Download fonts && icons for this look".replace("&&", "&"), halign=Gtk.Align.START)
+        self.fetch_btn.connect("clicked", self.on_fetch_assets)
+        self.fetch_status = Gtk.Label(xalign=0, wrap=True)
+        self.fetch_status.get_style_context().add_class("dim-label")
+        outer.pack_start(page([
+            ("Text font", self.font_body, "Empty = the theme's font. Any installed family works; TechZeeLand fonts are listed."),
+            ("Heading font", self.font_title, "Titles, the clock and the big temperature."),
+            ("Text size (%)", self.font_scale, "On top of the theme's own size. Wide fonts are already shrunk a little."),
+            ("Icons", self.icon_combo, "Material = bundled font. TechZeeLand = SVG icons from icons.rayaz.org in the theme's icon colour."),
+            ("", self.fetch_btn, None),
+        ]), False, False, 0)
+        outer.pack_start(self.fetch_status, False, False, 0)
+
+        # single colours: only what you change is stored (under [colors] in config.toml)
+        exp = Gtk.Expander(label="Custom colours (optional)")
+        grid = Gtk.Grid(column_spacing=12, row_spacing=6, margin=8)
+        self.color_buttons = {}
+        names = {"bg": "Background", "frame": "Frame", "sep": "Separators", "bar": "Title bars", "on_bar": "Text on bars",
+                 "fg": "Text", "dim": "Secondary text", "grey": "Faded days", "weekend": "Weekend / alerts",
+                 "weekend_bar": "Weekend on bar", "ok": "Healthy", "warn": "Warning", "track": "Empty bar",
+                 "fill": "Usage bar", "fill_end": "Usage bar (end)", "hot": "Usage over 90 %", "today": "Today box",
+                 "icon": "Icons"}
+        for i, key in enumerate(themes.COLOR_KEYS):
+            btn = Gtk.ColorButton()
+            btn.set_use_alpha(True)
+            btn.connect("color-set", self.on_color_set, key)
+            self.color_buttons[key] = btn
+            grid.attach(Gtk.Label(label=names.get(key, key), xalign=1), (i % 2) * 2, i // 2, 1, 1)
+            grid.attach(btn, (i % 2) * 2 + 1, i // 2, 1, 1)
+        reset = Gtk.Button(label="Reset colours to the theme", halign=Gtk.Align.START)
+        reset.connect("clicked", self.on_colors_reset)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.pack_start(grid, False, False, 0)
+        box.pack_start(reset, False, False, 6)
+        exp.add(box)
+        outer.pack_start(exp, False, False, 0)
+
+        self._theme_busy = False
+        self.theme_combo.connect("changed", self.on_theme_picked)
+        self.icon_combo.connect("changed", self.on_theme_changed)
+        self.sync_color_buttons()
+        self.on_theme_changed()
+        return outer
+
+    def theme_cfg(self):
+        """A config dict holding what the Theme tab currently shows (for the preview and for saving)."""
+        key = self.theme_keys[max(0, self.theme_combo.get_active())]
+        return {"appearance": {
+            "theme": key, "font": self.font_body.get_child().get_text().strip(),
+            "title_font": self.font_title.get_child().get_text().strip(),
+            "font_scale": int(self.font_scale.get_value()),
+            "icons": self.ICON_CHOICES[max(0, self.icon_combo.get_active())][0]},
+            "colors": dict(self.color_overrides)}
+
+    def sync_color_buttons(self):
+        """Show the colours of the look in the buttons (theme + overrides)."""
+        look = themes.resolve(self.theme_cfg())
+        self._theme_busy = True
+        for key, btn in self.color_buttons.items():
+            r, g, b, al = themes.parse_color(look["colors"][key])
+            btn.set_rgba(Gdk.RGBA(r / 255, g / 255, b / 255, al))
+        self._theme_busy = False
+
+    def on_theme_picked(self, _combo):
+        if self._theme_busy:
+            return
+        self.color_overrides = {}                    # a new theme starts from its own colours
+        self.sync_color_buttons()
+        self.on_theme_changed()
+
+    def on_color_set(self, btn, key):
+        if self._theme_busy:
+            return
+        rgba = btn.get_rgba()
+        hexv = "#%02x%02x%02x" % tuple(round(v * 255) for v in (rgba.red, rgba.green, rgba.blue))
+        if rgba.alpha < 0.999:
+            hexv += "%02x" % round(rgba.alpha * 255)
+        base = themes.get(self.theme_cfg()["appearance"]["theme"])["colors"][key]
+        if themes.parse_color(hexv) == themes.parse_color(base):
+            self.color_overrides.pop(key, None)
+        else:
+            self.color_overrides[key] = hexv
+        self.on_theme_changed()
+
+    def on_colors_reset(self, _b):
+        self.color_overrides = {}
+        self.sync_color_buttons()
+        self.on_theme_changed()
+
+    def on_theme_changed(self, *_a):
+        if not hasattr(self, "preview"):
+            return
+        look = themes.resolve(self.theme_cfg())
+        self.theme_desc.set_text(f"{look['desc']}   Fonts: {', '.join(look['families'])}.")
+        self.preview.queue_draw()
+
+    def on_fetch_assets(self, _b):
+        look = themes.resolve(self.theme_cfg())
+        self.fetch_btn.set_sensitive(False)
+        self.fetch_status.set_text("Downloading ...")
+
+        def work():
+            lines = []
+            try:
+                import fonts
+                import icons
+                missing = fonts.missing_for(look["families"])
+                done, failed = fonts.install(missing, log=lines.append) if missing else ([], [])
+                msg = (f"Fonts installed: {', '.join(done)}. " if done else "Fonts: nothing to download. ")
+                if failed:
+                    msg += f"Could not get: {', '.join(failed)}. "
+                if look["icons"] == "tzl":
+                    ok, miss = icons.ensure(themes.hex_of(look["colors"]["icon"]) or "#ffffff", timeout=10)
+                    msg += "Icons ready." if ok else f"{len(miss)} icon(s) failed."
+                msg += "  Save && Apply to see it.".replace("&&", "&")
+            except Exception as exc:
+                msg = f"Download failed: {exc}"
+            GLib.idle_add(self.fetch_done, msg)
+        threading.Thread(target=work, daemon=True).start()
+
+    def fetch_done(self, msg):
+        self.fetch_status.set_text(msg)
+        self.fetch_btn.set_sensitive(True)
+        self.preview.queue_draw()
+
+    def on_preview_draw(self, area, cr):
+        """A small picture of the widget in the chosen colours (the real one is drawn by eww)."""
+        import math
+
+        import cairo
+        look = themes.resolve(self.theme_cfg())
+        c = look["colors"]
+        w, h = area.get_allocated_width(), area.get_allocated_height()
+
+        def col(key, mul=1.0):
+            r, g, b, al = themes.parse_color(c[key] if key in c else key)
+            cr.set_source_rgba(r / 255, g / 255, b / 255, al * mul)
+
+        def rrect(x, y, ww, hh, r):
+            r = min(r, ww / 2, hh / 2)
+            cr.new_sub_path()
+            cr.arc(x + ww - r, y + r, r, -math.pi / 2, 0)
+            cr.arc(x + ww - r, y + hh - r, r, 0, math.pi / 2)
+            cr.arc(x + r, y + hh - r, r, math.pi / 2, math.pi)
+            cr.arc(x + r, y + r, r, math.pi, 3 * math.pi / 2)
+            cr.close_path()
+
+        def text(x, y, s, size, key, bold=False, family=None, align="l"):
+            cr.select_font_face((family or look["font"].split(",")[0]).strip('" '), cairo.FONT_SLANT_NORMAL,
+                                cairo.FONT_WEIGHT_BOLD if bold else cairo.FONT_WEIGHT_NORMAL)
+            cr.set_font_size(size)
+            col(key)
+            if align == "c":
+                x -= cr.text_extents(s).x_advance / 2
+            elif align == "r":
+                x -= cr.text_extents(s).x_advance
+            cr.move_to(x, y)
+            cr.show_text(s)
+
+        title_family = look["title_font"].split(",")[0].strip('" ')
+        # a stand-in wallpaper, so see-through themes look see-through
+        grad = cairo.LinearGradient(0, 0, w, h)
+        grad.add_color_stop_rgb(0, 0.30, 0.38, 0.55)
+        grad.add_color_stop_rgb(1, 0.55, 0.40, 0.45)
+        cr.set_source(grad)
+        cr.paint()
+        pad, fw = 6, 5
+        rr = look["frame_radius"] * 0.6
+        rrect(pad, pad, w - 2 * pad, h - 2 * pad, rr)
+        col("bg", look["bg_alpha"])
+        cr.fill_preserve()
+        col("frame")
+        cr.set_line_width(fw)
+        cr.stroke()
+        x0, y0, x1, y1 = pad + fw, pad + fw, w - pad - fw, h - pad - fw
+        c1, c2 = x0 + (x1 - x0) * 0.31, x0 + (x1 - x0) * 0.64
+        for xx in (c1, c2):
+            col("sep")
+            cr.rectangle(xx - 1.5, y0, 3, y1 - y0)
+            cr.fill()
+
+        def bar(x, y, ww, hh, label, size, family):
+            rrect(x, y, ww, hh, look["bar_radius"] * 0.6)
+            col("bar")
+            cr.fill()
+            if look["bar_line"]:
+                col("on_bar")
+                cr.rectangle(x, y + hh - 2, ww, 2)
+                cr.fill()
+            text(x + ww / 2, y + hh * 0.68, label, hh * 0.55, "on_bar", True, family, "c")
+
+        def rows(x, x2, y, items):
+            for i, (name, val, pct) in enumerate(items):
+                yy = y + i * 25
+                text(x + 6, yy, name, 11, "fg")
+                text(x2 - 6, yy, val, 11, "fg", align="r")
+                if pct is not None:
+                    rrect(x + 6, yy + 5, x2 - x - 12, 4, look["track_radius"] * 0.6)
+                    col("track")
+                    cr.fill()
+                    rrect(x + 6, yy + 5, (x2 - x - 12) * pct, 4, look["track_radius"] * 0.6)
+                    col("hot" if pct >= 0.9 else "fill")
+                    cr.fill()
+        bar(x0, y0, c1 - x0 - 3, 24, "Server Stats", 13, title_family)
+        rows(x0, c1 - 3, y0 + 46, [("CPU:", "23 %", 0.23), ("RAM:", "6.1 / 16 GB", 0.38), ("System:", "108 / 117 GB", 0.93)])
+        bar(c2 + 3, y0, x1 - c2 - 3, 24, "PC Stats", 13, title_family)
+        rows(c2 + 3, x1, y0 + 46, [("CPU:", "41 %", 0.41), ("RAM:", "9 / 16 GB", 0.56), ("Battery:", "80 %", None)])
+        mx = (c1 + c2) / 2
+        text(mx, y0 + 50, "10:42", 40, "fg", True, title_family, "c")
+        text(mx, y0 + 68, "SUNDAY, 6 DECEMBER", 8, "dim", False, None, "c")
+        wd_y = y0 + 80
+        col("bar")
+        rrect(c1 + 3, wd_y, c2 - c1 - 6, 16, look["bar_radius"] * 0.5)
+        cr.fill()
+        names = ["S", "M", "T", "W", "T", "F", "S"]
+        cw = (c2 - c1 - 6) / 7
+        for i, n in enumerate(names):
+            text(c1 + 3 + cw * (i + 0.5), wd_y + 12, n, 9, "weekend_bar" if i in (5, 6) else "on_bar", True, None, "c")
+        for r in range(3):
+            for i in range(7):
+                day = r * 7 + i + 1
+                key = "weekend" if i in (5, 6) else ("grey" if day > 18 else "fg")
+                xx, yy = c1 + 3 + cw * (i + 0.5), wd_y + 32 + r * 17
+                if day == 9:
+                    rrect(xx - cw * 0.4, yy - 12, cw * 0.8, 15, 3)
+                    col("today")
+                    cr.set_line_width(1.5)
+                    cr.stroke()
+                text(xx, yy, str(day), 10, key, False, None, "c")
+        # a row of the status colours at the bottom of the middle column
+        for i, key in enumerate(("ok", "warn", "weekend", "icon", "fill")):
+            col(key)
+            cr.arc(mx - 40 + i * 20, y1 - 10, 5, 0, 2 * math.pi)
+            cr.fill()
+        return False
 
     # ───────────── Server ─────────────
     def server_page(self, c):
@@ -584,6 +871,9 @@ class Settings(Gtk.Window):
         c["general"]["use_24h"] = self.h24.get_active()
         c["appearance"]["background_opacity"] = int(self.opacity.get_value())
         c["appearance"].update(width=int(self.width.get_value()), height=int(self.height.get_value()))
+        tc = self.theme_cfg()
+        c["appearance"].update(tc["appearance"])
+        c["colors"] = tc["colors"]
         c["position"].update(
             anchor=self.anchor.get_active_text(), x=int(self.px.get_value()), y=int(self.py.get_value()),
             monitor=(lambda m: int(m) if m.lstrip("-").isdigit() else (m or 0))(self.monitor.get_text().strip()), layer=self.layer.get_active_text())

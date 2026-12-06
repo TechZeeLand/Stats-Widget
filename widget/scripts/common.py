@@ -59,7 +59,9 @@ DEFAULTS = {
         "refresh_minutes": 10,
     },
     "position": {"anchor": "top left", "x": 40, "y": 40, "monitor": 0, "layer": "bottom"},
-    "appearance": {"background_opacity": 100, "width": 800, "height": 420},
+    "appearance": {"background_opacity": 100, "width": 800, "height": 420,
+                   "theme": "classic", "font": "", "title_font": "", "font_scale": 100, "icons": ""},
+    "colors": {},                  # optional overrides of single theme colours, e.g. bg = "#101820" (see themes.COLOR_KEYS)
 }
 
 # The layout was drawn at 795 x 475 px (DESIGN_*). Every other window size scales the whole layout from that
@@ -401,10 +403,34 @@ monitor = {_val(p['monitor'])}                 # 0 = first screen, 1 = second ..
 layer   = {_val(p['layer'])}                   # Wayland: bottom (above wallpaper) | bg | fg | overlay
 
 [appearance]
-background_opacity = {_val(int(a['background_opacity']))}   # 0-100 (%), 100 = solid black
+theme      = {_val(str(a.get('theme', 'classic')))}              # look of the widget - run `stats-widget theme` for the list (classic, nord, dracula, ...)
+font       = {_val(str(a.get('font', '')))}                       # "" = the theme's font, or any installed family (TZL fonts: `stats-widget fonts`)
+title_font = {_val(str(a.get('title_font', '')))}                 # "" = the theme's heading font
+font_scale = {_val(int(_num_or(a.get('font_scale'), 100)))}                      # text size in %, on top of the theme's own (50-200)
+icons      = {_val(str(a.get('icons', '')))}                       # "" = the theme's pack | "material" (bundled) | "tzl" (icons.rayaz.org, downloaded)
+background_opacity = {_val(int(a['background_opacity']))}   # 0-100 (%), 100 = the theme's own background, lower = see-through
 width  = {_val(widget_size(cfg)[0])}                  # widget size in pixels; the default is 800 x 420.
 height = {_val(widget_size(cfg)[1])}                  # Everything inside scales with it (50 % to 300 %).
+
+[colors]                                          # change single colours of the theme, e.g.  bg = "#101820"   (hex only)
+{colors_block(cfg)}# keys: bg frame sep bar on_bar fg dim grey weekend weekend_bar ok warn track fill fill_end hot today icon
 """
+
+
+def _num_or(value, default):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def colors_block(cfg):
+    """The user's colour overrides as TOML lines (only real theme keys with a valid colour)."""
+    import themes
+    c = cfg.get("colors", {}) if isinstance(cfg.get("colors"), dict) else {}
+    lines = [f"{k} = {_val(str(c[k]).strip())}\n" for k in themes.COLOR_KEYS
+             if k in c and themes.parse_color(c[k]) is not None]
+    return "".join(lines)
 
 
 def save_config(cfg):

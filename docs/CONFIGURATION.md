@@ -64,6 +64,13 @@ layer = "bottom"
 background_opacity = 100
 width  = 800
 height = 420
+theme      = "classic"        # 38 looks, see THEMES.md (stats-widget theme)
+font       = ""               # "" = the theme's font
+title_font = ""
+font_scale = 100              # % on top of the theme
+icons      = ""               # "" | "material" | "tzl"
+
+[colors]                      # optional per-colour overrides, e.g. bg = "#101820"
 ```
 
 | Key | Meaning |
@@ -110,8 +117,10 @@ Right-click the widget → drag the ghost → **Enter** (or double-click) to sav
 Same thing: `stats-widget move`, or *Position → Drag to place* in the settings window.
 On Wayland the tool is a layer-shell surface so coordinates match your panels exactly; on X11 it is a full-screen window.
 
-## Colours, fonts, sizes
-`~/.local/share/stats-widget/eww.scss` (palette at the top) and the layout `eww.yuck.in`. Sizes in those files are written for the 795 × 475 design size
+## Themes, colours, fonts
+Choose a look with `stats-widget theme` / `stats-widget config` → *Theme* (full list and options: [THEMES.md](THEMES.md)).
+Single colours: `[colors]` in `config.toml`. Shapes and fonts of the themes live in `scripts/themes.py`; the stylesheet is `eww.scss`
+(it reads the generated `theme.scss`) and the layout `eww.yuck.in`. Sizes in those files are written for the 795 × 475 design size
 and scaled automatically (`sx() sy() sf()` in scss, `{{x:249}}` in the layout). Updating replaces these files - keep changes in a fork, or copy them elsewhere.
 
 ## Which files are generated

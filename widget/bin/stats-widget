@@ -65,6 +65,7 @@ doctor() {
   chk "python3 >= 3.8" "python3 -c 'import sys; sys.exit(sys.version_info < (3,8))'" "install python3"
   chk "Python GTK bindings (settings window / move mode)" "python3 -c \"import gi; gi.require_version('Gtk','3.0'); from gi.repository import Gtk; import cairo\"" "install python3-gobject + python3-cairo (python3-gi-cairo on Debian)"
   chk "fonts installed (Alata, Material Icons Outlined)" "[ \$(fc-list | grep -c -E 'Alata|Material Icons Outlined') -ge 2 ]" "run: fc-cache -f ; or re-run the installer"
+  chk "theme fonts installed ($(cd "$APP/scripts" && python3 -c "import themes, common; print(themes.resolve(common.load_config())['key'])" 2>/dev/null))" "cd '$APP/scripts' && python3 -c \"import sys, fonts, themes, common; sys.exit(1 if fonts.missing_for(themes.resolve(common.load_config())['families']) else 0)\"" "run: stats-widget fonts"
   chk "config readable ($(python3 -c "import sys; sys.path.insert(0,'$APP/scripts'); import common; print(common.config_path())"))" "python3 -c \"import sys; sys.path.insert(0,'$APP/scripts'); import common; common.load_config()\"" "fix the syntax error in config.toml"
   echo "  Server addresses:"
   python3 - "$APP/scripts" <<'PY'
@@ -109,6 +110,9 @@ for i in range(d.get_n_monitors()):
 PY
     ;;
   size)         exec python3 "$APP/scripts/resize.py" "${@:2}" ;;
+  theme|themes) cd "$APP/scripts" && exec python3 themecmd.py "${@:2}" ;;
+  fonts)        cd "$APP/scripts" && exec python3 fonts.py "${@:2}" ;;
+  icons)        cd "$APP/scripts" && exec python3 icons.py "${@:2}" ;;
   autostart)    autostart "${2:-}" ;;
   doctor)       doctor ;;
   update)       update "${2:-}" ;;
@@ -126,6 +130,9 @@ stats-widget $VERSION
   stats-widget move           drag the widget to a new place (also: right-click the widget)
   stats-widget monitors       list screens as "index  name  size" (use the name in config.toml)
   stats-widget size [120%|WxH|reset]   show or change the widget size (also: stats-widget config)
+  stats-widget theme [name|next|random]   list the themes / switch to one (also: stats-widget config -> Theme)
+  stats-widget fonts [all|list|NAME...]   download the fonts a theme uses from fonts.rayaz.org
+  stats-widget icons          download the icons.rayaz.org icon pack for the current theme
   stats-widget autostart on|off   start with your desktop session
   stats-widget doctor         check dependencies, fonts and server connectivity
   stats-widget logs           show eww's log

@@ -2,6 +2,11 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com), versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
+### Added
+- **38 themes** (`[appearance] theme`, `stats-widget theme [name|next|random]`, *Theme* tab with live preview): the original Classic plus Nord, Dracula, Solarized, Gruvbox, Catppuccin, Tokyo Night, Rosé Pine, One Dark, Monokai, Everforest, Kanagawa, GitHub, Material Ocean, Ayu, glass and frosted looks, terminal / CRT, blueprint, retro, neon, vice city, cyber, comic, gothic, paper and more - dark and light. Themes change colours, fonts, bar/frame shapes, usage-bar gradients and glow. Palettes are contrast-tested.
+- **Fonts from fonts.rayaz.org**: `stats-widget fonts [all|list|NAME]` downloads what a theme needs (kept across updates); `font`, `title_font`, `font_scale` in `[appearance]`.
+- **Icons from icons.rayaz.org**: `icons = "tzl"` draws the weather and strip icons as cached SVGs in the theme's icon colour (`stats-widget icons`); falls back to Material icons when offline.
+- `[colors]` section overrides single theme colours (also in the Theme tab).
 ### Changed
 - **Server column re-ordered**: the CPU clock now sits in the CPU block with usage and temperature (it was under Uptime); RAM and swap moved out of the CPU block into the storage section, which is now called **Memory & Storage** (RAM, swap, system disk, storage pools). The CPU block's heading falls back to "CPU" when the server reports no CPU name.
 - **Default size is now 800 × 420 px** (was 795 × 475). The layout is still drawn at 795 × 475 and scaled to the window; limits stay 50-300 % of that design (398-2385 × 238-1425 px). `stats-widget size 120%` is relative to the new default. A `config.toml` that still holds exactly the old default (795 × 475) switches to the new one automatically; any other size you chose is kept.

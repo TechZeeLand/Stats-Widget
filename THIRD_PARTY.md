@@ -12,3 +12,9 @@ weather data comes from [Open-Meteo](https://open-meteo.com) (free for non-comme
 
 All weather, sunrise/sunset, humidity, rain and wind pictures are glyphs of Material Icons Outlined (Apache-2.0, above).
 The earlier JDWI icon fonts and weather PNGs (of unknown license, from the original Rainmeter skin) were removed in 0.3.0.
+
+## Optional downloads (not bundled)
+
+* Theme fonts: fetched on request by `stats-widget fonts` from https://fonts.rayaz.org (each under its own open licence: OFL, Apache-2.0 ...).
+* Theme icons: fetched on request from https://icons.rayaz.org (AGPL-3.0-or-later).
+* Theme colours are re-drawn from the public palettes of Nord, Dracula, Solarized, Gruvbox, Catppuccin, Tokyo Night, Rosé Pine, One Dark, Monokai, Everforest, Kanagawa, GitHub, Material and Ayu.

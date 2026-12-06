@@ -44,6 +44,7 @@ Every installer lives in [`distros/`](distros) and is a few readable lines.
 
 * **Automatic failover** - uses `http://192.168.0.123/stats.php` at home; when that is unreachable it switches to
   `http://rayaz.netbird.cloud/stats.php`, and back again by itself. Fully configurable.
+* **38 themes** - dark and light, from the original black-and-white to Nord, Catppuccin, glass, terminal, neon ... with their own fonts and optional icon pack ([docs/THEMES.md](docs/THEMES.md)).
 * **Settings window** - `stats-widget config`: server addresses (with a Test button), which server rows / storage pools to show, which **PC rows** to show, week start and weekend days, city search, 12/24 h, opacity, position and **size** (50-300 %, everything scales; or `stats-widget size 120%`).
 * **Move it by dragging** - right-click the widget (or `stats-widget move`), drag the ghost, press Enter.
 * **Server script** - [`server/stats.php`](server/stats.php) reports everything above and explains itself when something (like a RAID mount) can not be read: `stats.php?debug=1`.
@@ -53,6 +54,8 @@ Every installer lives in [`distros/`](distros) and is a few readable lines.
 ```text
 stats-widget start | stop | restart | reload
 stats-widget config            settings window
+stats-widget theme [name]      38 themes: list / switch (next, random)
+stats-widget fonts             download the current theme's fonts (fonts.rayaz.org)
 stats-widget move              drag the widget somewhere else (or right-click it)
 stats-widget size 120%         resize (or 1000x600, or reset)
 stats-widget autostart on|off  start with your desktop

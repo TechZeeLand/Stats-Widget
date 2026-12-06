@@ -40,7 +40,7 @@
 
 ;;@if weather
 (deflisten weather
-  :initial '{"ok":false,"city":"","temp":"--°","phrase":"","icon":"help_outline","sunrise":"--","sunset":"--","humidity":"--","precip":"--","wind":"--","wind_icon":"south"}'
+  :initial '{"ok":false,"city":"","temp":"--°","phrase":"","icon":"help_outline","icon_path":"","sunrise":"--","sunset":"--","humidity":"--","precip":"--","wind":"--","wind_icon":"south","wind_path":""}'
   "python3 scripts/weather.py")
 ;;@endif
 
@@ -199,13 +199,25 @@
   (overlay
     (box :width {{x:260}} :height {{y:145}})
 
+    ;;@if icons_tzl
+    (image :class "wx-pin-img" :halign "start" :valign "start"
+           :style "margin-left: {{x:6}}px; margin-top: {{y:14}}px;"
+           :path "{{i:pin}}" :image-width {{f:13}} :image-height {{f:13}})
+    ;;@else
     (label :class "wx-pin" :halign "start" :valign "start"
            :style "margin-left: {{x:6}}px; margin-top: {{y:14}}px;" :text "place")
+    ;;@endif
     (label :class "wx-city" :halign "start" :valign "start" :limit-width 22
            :style "margin-left: {{x:26}}px; margin-top: {{y:13}}px;" :text {weather.city})
 
+    ;;@if icons_tzl
+    (image :class "wx-icon-img" :halign "start" :valign "start"
+           :style "margin-left: {{x:51}}px; margin-top: {{y:37}}px;"
+           :path {weather.icon_path} :image-width {{f:48}} :image-height {{f:48}})
+    ;;@else
     (label :class "wx-icon" :halign "start" :valign "start"
            :style "margin-left: {{x:51}}px; margin-top: {{y:37}}px;" :text {weather.icon})
+    ;;@endif
     (label :class "wx-phrase" :halign "start" :valign "start" :limit-width 22
            :style "margin-left: {{x:16}}px; margin-top: {{y:87}}px;" :text {weather.phrase})
 
@@ -224,21 +236,41 @@
               :onhoverlost "${EWW_CMD} update wx_hover=false"
       (stack :selected {wx_hover ? 1 : 0} :transition "slideup" :same-size true
         (box :orientation "h" :space-evenly false :halign "center" :valign "center" :spacing {{x:4}}
+          ;;@if icons_tzl
+          (image :class "ico-img" :path "{{i:sunrise}}" :image-width {{f:18}} :image-height {{f:18}})
+          ;;@else
           (label :class "ico" :text "wb_twilight")
           (label :class "ico" :text "arrow_upward")
+          ;;@endif
           (label :class "wx-small" :text {weather.sunrise})
           (label :class "gap" :text "")
+          ;;@if icons_tzl
+          (image :class "ico-img" :path "{{i:sunset}}" :image-width {{f:18}} :image-height {{f:18}})
+          ;;@else
           (label :class "ico" :text "wb_twilight")
           (label :class "ico" :text "arrow_downward")
+          ;;@endif
           (label :class "wx-small" :text {weather.sunset}))
         (box :orientation "h" :space-evenly false :halign "center" :valign "center" :spacing {{x:4}}
+          ;;@if icons_tzl
+          (image :class "ico-img" :path "{{i:humidity}}" :image-width {{f:18}} :image-height {{f:18}})
+          ;;@else
           (label :class "ico" :text "water_drop")
+          ;;@endif
           (label :class "wx-small" :text {weather.humidity})
           (label :class "gap" :text "")
+          ;;@if icons_tzl
+          (image :class "ico-img" :path "{{i:rain}}" :image-width {{f:18}} :image-height {{f:18}})
+          ;;@else
           (label :class "ico" :text "umbrella")
+          ;;@endif
           (label :class "wx-small" :text {weather.precip})
           (label :class "gap" :text "")
+          ;;@if icons_tzl
+          (image :class "ico-img" :path {weather.wind_path} :image-width {{f:18}} :image-height {{f:18}})
+          ;;@else
           (label :class "ico" :text {weather.wind_icon})
+          ;;@endif
           (label :class "wx-small" :text {weather.wind}))))))
 ;;@endif
 

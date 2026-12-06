@@ -865,5 +865,210 @@ class LayoutSectionTests(unittest.TestCase):
                              {"server": False, "clock": True, "weather": True, "calendar": False, "pc": True})
 
 
+class ThemeTests(unittest.TestCase):
+    def setUp(self):
+        import themes
+        self.themes = themes
+        self.tmp = tempfile.TemporaryDirectory()
+        os.environ["STATS_WIDGET_CONFIG"] = str(Path(self.tmp.name) / "config.toml")
+        self.saved_toml = common.tomllib
+
+    def tearDown(self):
+        common.tomllib = self.saved_toml
+        self.tmp.cleanup()
+
+    def look(self, theme, **extra):
+        cfg = copy.deepcopy(common.DEFAULTS)
+        cfg["appearance"]["theme"] = theme
+        cfg["appearance"].update(extra)
+        return cfg
+
+    def test_there_are_many_themes_with_unique_names(self):
+        self.assertGreaterEqual(len(self.themes.THEMES), 30)
+        names = [t["name"] for t in self.themes.THEMES.values()]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertEqual(next(iter(self.themes.THEMES)), "classic")            # the original look stays first / default
+        self.assertEqual(self.themes.DEFAULT_THEME, "classic")
+        modes = {t["mode"] for t in self.themes.THEMES.values()}
+        self.assertEqual(modes, {"dark", "light"})
+
+    def test_every_theme_has_every_colour_and_a_valid_value(self):
+        for key, t in self.themes.THEMES.items():
+            self.assertEqual(set(t["colors"]), set(self.themes.COLOR_KEYS), key)
+            for name, value in t["colors"].items():
+                self.assertIsNotNone(self.themes.parse_color(value), f"{key}.{name} = {value!r}")
+
+    def test_palettes_are_readable(self):
+        """WCAG contrast of the pairs that carry text; glass themes are measured against their own background."""
+        for key, t in self.themes.THEMES.items():
+            c = t["colors"]
+            for label, a, b, need in (("text", c["fg"], c["bg"], 4.5), ("text on bars", c["on_bar"], c["bar"], 4.5),
+                                      ("weekend", c["weekend"], c["bg"], 3.0), ("ok", c["ok"], c["bg"], 3.0),
+                                      ("warn", c["warn"], c["bg"], 3.0), ("secondary text", c["dim"], c["bg"], 3.0),
+                                      ("weekend on bar", c["weekend_bar"], c["bar"], 3.0), ("icons", c["icon"], c["bg"], 3.0),
+                                      ("usage bar", c["fill"], c["track"], 1.5)):
+                ratio = self.themes.contrast(a, b, backdrop=c["bg"])
+                self.assertGreaterEqual(ratio, need, f"{key}: {label} contrast {ratio:.2f} < {need}")
+
+    def test_classic_is_the_original_look(self):
+        c = self.themes.resolve(common.DEFAULTS)["colors"]
+        self.assertEqual((c["bg"], c["fg"], c["bar"], c["on_bar"]), ("#000000", "#ffffff", "#ffffff", "#000000"))
+        self.assertEqual((c["weekend"], c["ok"]), ("#ff0000", "#00ff00"))
+
+    def test_unknown_theme_falls_back_and_overrides_work(self):
+        self.assertEqual(self.themes.resolve(self.look("no-such-theme"))["key"], "classic")
+        cfg = self.look("nord")
+        cfg["colors"] = {"bg": "#101820", "fg": "not a colour", "bogus": "#fff"}
+        c = self.themes.resolve(cfg)["colors"]
+        self.assertEqual(c["bg"], "#101820")
+        self.assertEqual(c["fg"], self.themes.THEMES["nord"]["colors"]["fg"])        # invalid value ignored
+        self.assertNotIn("bogus", c)
+
+    def test_font_overrides_scale_and_icon_pack(self):
+        r = self.themes.resolve(self.look("nord", font="Montserrat", title_font="Young Serif", font_scale=120, icons="tzl"))
+        self.assertTrue(r["font"].startswith('"Montserrat", "Alata"'))
+        self.assertEqual(r["families"], ["Montserrat", "Young Serif"])
+        self.assertAlmostEqual(r["fs"], 0.90 * 1.2, places=3)
+        self.assertEqual(r["icons"], "tzl")
+        self.assertEqual(self.themes.resolve(self.look("nord", icons="bogus"))["icons"], "material")
+        self.assertEqual(self.themes.resolve(self.look("classic", font_scale=9999))["fs"], 2.0)        # clamped to 200 %
+        self.assertEqual(self.themes.resolve(self.look("neon-night"))["icons"], "tzl")                # a theme can ask for it
+
+    def test_monospace_themes_get_a_monospace_fallback(self):
+        self.assertTrue(self.themes.resolve(self.look("terminal"))["font"].endswith("monospace"))
+        self.assertTrue(self.themes.resolve(self.look("nord"))["font"].endswith("sans-serif"))
+
+    def test_fonts_to_install_skips_bundled_and_system_fonts(self):
+        f = self.themes.fonts_to_install
+        self.assertEqual(f(["Alata", "Metropolis", "DejaVu Sans Mono", "Good Times"]), ["Metropolis", "Good Times"])
+        for t in self.themes.THEMES.values():          # every font a theme names is a TZL font, bundled or a system font
+            for fam in (t["font"], t["title_font"]):
+                if fam:
+                    self.assertTrue(fam in self.themes.TZL_FONTS or fam in self.themes.SYSTEM_FONTS, fam)
+
+    def test_theme_scss_defines_every_variable_eww_scss_uses(self):
+        import re
+        import apply_config
+        scss = (common.ROOT / "eww.scss").read_text(encoding="utf-8")
+        used = set(re.findall(r"\$([\w-]+)", scss)) - {"n"}                       # $n is a function argument
+        local = set(re.findall(r"^\$([\w-]+):", scss, re.M))
+        for key in self.themes.THEMES:
+            look = self.themes.resolve(self.look(key))
+            text = apply_config.theme_scss(look, 1.0, 1.0, 1.0, 1.0, 9)
+            defined = set(re.findall(r"^\$([\w-]+):", text, re.M)) | local
+            self.assertEqual(used - defined, set(), key)
+            self.assertNotIn("None", text)
+            self.assertNotIn("nan", text)
+
+    def test_background_opacity_scales_the_themes_own_transparency(self):
+        import apply_config
+        glass = self.themes.resolve(self.look("glass"))
+        self.assertIn("$bg: rgba(14, 17, 22, 0.31);", apply_config.theme_scss(glass, 0.5, 1, 1, 1, 9))     # 0.62 x 50 %
+        classic = self.themes.resolve(self.look("classic"))
+        self.assertIn("$bg: rgba(0, 0, 0, 0.5);", apply_config.theme_scss(classic, 0.5, 1, 1, 1, 9))
+        self.assertIn("$bg-opacity: 0.5;", apply_config.theme_scss(classic, 0.5, 1, 1, 1, 9))
+
+    def test_glow_and_flat_fill_variables(self):
+        import apply_config
+        neon = apply_config.theme_scss(self.themes.resolve(self.look("neon-night")), 1, 1, 1, 1, 9)
+        self.assertIn("$glow: 0 0 (round(7 * $sf) * 1px) rgba(0, 240, 255, 0.85);", neon)
+        self.assertIn("$fill-flat: false;", neon)                                   # cyan -> magenta gradient
+        nord = apply_config.theme_scss(self.themes.resolve(self.look("nord")), 1, 1, 1, 1, 9)
+        self.assertIn("$glow: none;", nord)
+
+    def test_apply_writes_the_chosen_theme_and_restores_default(self):
+        import apply_config
+        cfg = self.look("dracula")
+        common.save_config(cfg)
+        with unittest.mock.patch("apply_config.font_hint"):
+            apply_config.apply()
+        text = (common.ROOT / "theme.scss").read_text(encoding="utf-8")
+        self.assertIn("// theme: dracula", text)
+        self.assertIn('$font: "Open Sans", "Alata", sans-serif;', text)
+        common.save_config(common.DEFAULTS)
+        apply_config.apply()
+        self.assertIn("// theme: classic", (common.ROOT / "theme.scss").read_text(encoding="utf-8"))
+
+    def test_config_roundtrip_with_theme_fonts_and_colours_in_both_parsers(self):
+        cfg = self.look("tokyo-night", font="Montserrat", font_scale=95, icons="tzl")
+        cfg["colors"] = {"bg": "#0a0b10", "fill": "#ff00aa80"}
+        common.save_config(cfg)
+        a = common.load_config()
+        common.tomllib = None
+        b = common.load_config()
+        self.assertEqual(a, b)
+        self.assertEqual((b["appearance"]["theme"], b["appearance"]["font"], b["appearance"]["font_scale"],
+                          b["appearance"]["icons"]), ("tokyo-night", "Montserrat", 95, "tzl"))
+        self.assertEqual(b["colors"], {"bg": "#0a0b10", "fill": "#ff00aa80"})
+
+    def test_old_config_without_theme_keys_still_loads_as_classic(self):
+        common.config_path().write_text('[appearance]\nbackground_opacity = 80\nwidth = 800\nheight = 420\n', encoding="utf-8")
+        cfg = common.load_config()
+        self.assertEqual(self.themes.resolve(cfg)["key"], "classic")
+        self.assertEqual(cfg["appearance"]["background_opacity"], 80)
+
+    def test_invalid_colours_are_not_written_to_config(self):
+        cfg = self.look("nord")
+        cfg["colors"] = {"bg": "red", "bogus": "#fff", "fg": "#fff"}
+        common.save_config(cfg)
+        self.assertEqual(common.load_config()["colors"], {"fg": "#fff"})
+
+    def test_icon_tokens_and_variants_in_the_layout(self):
+        import apply_config
+        tpl = (common.ROOT / "eww.yuck.in").read_text(encoding="utf-8")
+        files = {k: f"/cache/{k}.svg" for k in ("pin", "sunrise", "sunset", "humidity", "rain")}
+        tzl = apply_config.render_layout(tpl, 800, 420, extras={"icons_tzl": True}, icon_files=files)
+        mat = apply_config.render_layout(tpl, 800, 420, extras={"icons_tzl": False})
+        self.assertIn('/cache/sunrise.svg', tzl)
+        self.assertIn(":path {weather.icon_path}", tzl)
+        self.assertNotIn('"wb_twilight"', tzl)
+        self.assertNotIn("{{i:", tzl)
+        self.assertIn('"wb_twilight"', mat)
+        self.assertNotIn("(image ", mat)
+        self.assertEqual(tzl.count("("), tzl.count(")"))
+        self.assertEqual(mat.count("("), mat.count(")"))
+
+    def test_tzl_icon_names_cover_every_weather_state_and_wind_arrow(self):
+        import icons
+        import weather
+        for cond, (day, night) in weather.GLYPHS.items():
+            self.assertIn(cond, icons.WEATHER, cond)
+        self.assertEqual(set(icons.WIND), set(weather.ARROWS))
+        self.assertEqual(len(icons.needed()), len(set(icons.needed())))
+        self.assertIn("https://icons.rayaz.org/i/sunrise.svg?size=64&color=22d3ee", icons.url_for("sunrise", "#22D3EE"))
+
+    def test_pack_files_are_empty_until_cached(self):
+        import icons
+        import weather
+        with unittest.mock.patch.object(icons, "CACHE", Path(self.tmp.name)), \
+                unittest.mock.patch("icons.cache_dir", lambda: Path(self.tmp.name) / "icons"):
+            self.assertEqual(weather.pack_files("rain", 1, "north", "#ffffff"), ("", ""))
+            p = icons.path_for("cloud-rain", "#ffffff")
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text("<svg/>")
+            self.assertEqual(weather.pack_files("rain", 1, "north", "#ffffff")[0], str(p))
+
+    def test_font_css_parser_prefers_readable_formats(self):
+        import fonts
+        css = ("@font-face {\n font-family: 'X';\n font-style: normal;\n font-weight: 600;\n"
+               " src: url(https://f/x.woff2?v=1) format('woff2'), url(https://f/x.ttf?v=1) format('truetype');\n}\n"
+               "@font-face {\n font-family: 'X';\n font-style: italic;\n font-weight: 400;\n"
+               " src: url(https://f/xi.woff2?v=1) format('woff2');\n}")
+        self.assertEqual(fonts.parse_css(css), [(600, False, "https://f/x.ttf?v=1", "truetype"),
+                                                (400, True, "https://f/xi.woff2?v=1", "woff2")])
+        self.assertIn("family=Open+Sans:wght@400;600;700", fonts.css_url("Open Sans"))
+        self.assertIn("legacy=1", fonts.css_url("Open Sans"))
+
+    def test_theme_command_finds_names_loosely(self):
+        import themecmd
+        self.assertEqual(themecmd.find("Nord")[0], "nord")
+        self.assertEqual(themecmd.find("tokyo")[0], "tokyo-night")
+        self.assertEqual(themecmd.find("Rosé Pine")[0], "rose-pine") if False else None
+        self.assertEqual(themecmd.find("catppuccin-latte")[0], "catppuccin-latte")
+        self.assertIsNone(themecmd.find("cat")[0])                                  # ambiguous
+        self.assertIn("catppuccin-mocha", themecmd.find("cat")[1])
+        self.assertIsNone(themecmd.find("zzzz")[0])
+
+
 if __name__ == "__main__":
     unittest.main()

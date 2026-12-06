@@ -1,25 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // ═══════════════════════════════════════════════════════════════════════════
 //  STATS WIDGET - look & feel
-//  (GTK3 CSS: no flexbox/grid/gap. Sizes are set in eww.yuck.in, colours here.)
-//  Every pixel value goes through sx() / sy() / sf(): they scale it with the widget size chosen
-//  in the settings (horizontal / vertical / the smaller of both). At the 795 x 475 design size they change nothing.
+//  (GTK3 CSS: no flexbox/grid/gap. Sizes are set in eww.yuck.in, colours and fonts come from the theme.)
+//
+//  The colours, fonts and shapes are NOT written here any more: they come from the theme you chose in
+//  config.toml ([appearance] theme = "nord", optional [colors] overrides) or in `stats-widget config` → Theme.
+//  scripts/apply_config.py writes them as variables into theme.scss, which is imported below.
+//  Every pixel value goes through sx() / sy() / sf(): they scale it with the widget size chosen in the settings
+//  (horizontal / vertical / the smaller of both). fb() / ft() do the same for body / heading text and also apply
+//  the font's width correction (see themes.FONT_WIDTH) and the "Text size" setting.
 //  After editing, run:  stats-widget reload
 // ═══════════════════════════════════════════════════════════════════════════
 
-// ── palette (taken from the Rainmeter skin) ─────────────────────────────
-@import "theme";       // generated from config.toml (background_opacity, $sx $sy $sf $border)
+@import "theme";       // generated from config.toml (colours, fonts, radii, $sx $sy $sf $border ...)
 @function sx($n) { @return round($n * $sx) * 1px; }
 @function sy($n) { @return round($n * $sy) * 1px; }
 @function sf($n) { @return round($n * $sf) * 1px; }
-$bg:       rgba(0, 0, 0, $bg-opacity);
-$fg:       #ffffff;
-$on-light: #000000;     // text on the white bars
-$grey:     #aaaaaa;     // days of the previous / next month
-$red:      #ff0000;     // Fri + Sat
-$green:    #00ff00;     // healthy
-$amber:    #ffb000;     // warning (e.g. RAID syncing)
-$font:     "Alata", sans-serif;
+@function fb($n) { @return round($n * $sf * $fs) * 1px; }      // body text
+@function ft($n) { @return round($n * $sf * $ts) * 1px; }      // headings, clock, big temperature
 
 // reset every GTK default so nothing from your desktop theme leaks in
 * {
@@ -29,15 +27,17 @@ $font:     "Alata", sans-serif;
 // ── window frame ────────────────────────────────────────────────────────
 .root {
   background-color: $bg;
-  border: $border solid $fg;
+  border: $border solid $frame;
+  border-radius: sf($frame-radius);
   color: $fg;
   font-family: $font;
-  font-size: sf(16);
+  font-weight: $w-semi;
+  font-size: fb(16);
 }
 
-// 5px white lines between the three columns
+// lines between the three columns
 .col-mid, .col-pc {
-  border-left: sf(5) solid $fg;
+  border-left: sf(5) solid $sep;
 }
 // the leftmost column that is shown (a hidden Server column) already sits next to the frame
 .col-mid.first, .col-pc.first {
@@ -45,25 +45,35 @@ $font:     "Alata", sans-serif;
 }
 
 // ── bars ────────────────────────────────────────────────────────────────
-.bigbar {
-  background-color: $fg;
+// Filled bars (bar colour + text on it) or, in the outlined themes, a line under transparent bars.
+.bigbar, .minibar, .weekday-bar {
+  background-color: $bar;
+  border-radius: sf($bar-radius);
+  @if $bar-line > 0 {
+    border-bottom: sf($bar-line) solid $on-bar;
+  }
 }
 .bigbar-text {
-  color: $on-light;
-  font-size: sf(27);
-  font-weight: 700;
+  color: $on-bar;
+  font-family: $title-font;
+  font-size: ft(27);
+  font-weight: $w-bold;
+  letter-spacing: $title-ls * $sf * 1px;
+  text-shadow: $glow;
   padding-bottom: sy(8);
 }
 
 .minibar {
-  background-color: $fg;
   margin-top: sy(10);
   margin-bottom: sy(10);
 }
 .minibar-text {
-  color: $on-light;
-  font-size: sf(15);
-  font-weight: 700;
+  color: $on-bar;
+  font-family: $title-font;
+  font-size: ft(15);
+  font-weight: $w-bold;
+  letter-spacing: $title-ls * $sf * 1px;
+  text-shadow: $glow;
 }
 
 // ── "Label ....... value" rows ──────────────────────────────────────────
@@ -76,11 +86,11 @@ $font:     "Alata", sans-serif;
 }
 .row-name, .row-val {
   color: $fg;
-  font-size: sf(14);
+  font-size: fb(14);
 }
-.ok   { color: $green; }
-.warn { color: $amber; }
-.bad  { color: $red; }
+.ok   { color: $ok; }
+.warn { color: $warn; }
+.bad  { color: $weekend; }
 
 // thin usage bars
 .barrow .row {
@@ -95,110 +105,128 @@ $font:     "Alata", sans-serif;
 }
 .bar trough {
   min-height: sy(5);
-  background-color: rgba(255, 255, 255, 0.18);
-  border-radius: sf(3);
+  background-color: $track;
+  border-radius: sf($track-radius);
 }
 .bar progress {
   min-height: sy(5);
-  background-color: $fg;
-  border-radius: sf(3);
+  border-radius: sf($track-radius);
+  @if $fill-flat {
+    background-color: $fill;
+  } @else {
+    background-color: $fill;
+    background-image: linear-gradient(to right, $fill, $fill-end);
+  }
 }
-.bar.hot progress { background-color: $red; }
+.bar.hot progress {
+  background-color: $hot;
+  background-image: none;
+}
 
 // dim the server numbers when the server can't be reached
 .offline .row-val { color: $grey; }
 
 // ── clock ───────────────────────────────────────────────────────────────
 .clock-time {
-  font-size: sf(80);
-  font-weight: 600;
+  font-family: $title-font;
+  font-size: ft(80);
+  font-weight: $w-semi;
   color: $fg;
+  text-shadow: $glow;
   margin-bottom: sy(22);
 }
-// the white tab with the seconds, sitting on top of the divider line
+// the tab with the seconds, sitting on top of the divider line
 .sec-box {
-  background-color: $fg;
+  background-color: $bar;
   border-radius: sf(10) sf(10) 0 0;
+  @if $bar-line > 0 {
+    border-bottom: sf($bar-line) solid $on-bar;
+  }
 }
 .sec-text {
-  color: $on-light;
-  font-size: sf(32);
-  font-weight: 600;
+  color: $on-bar;
+  font-family: $title-font;
+  font-size: ft(32);
+  font-weight: $w-semi;
+  text-shadow: $glow;
 }
 .clock-date {
-  font-size: sf(11);
+  font-size: fb(11);
   letter-spacing: 1.5px * $sf;
-  color: rgba(255, 255, 255, 0.55);
+  color: $dim;
   margin-bottom: sy(20);
 }
 .divider {
-  background-color: $fg;
+  background-color: $sep;
 }
 
 // ── weather ─────────────────────────────────────────────────────────────
 .wx-pin {
   font-family: "Material Icons Outlined";
   font-size: sf(13);
+  color: $icon;
 }
 .wx-city {
-  font-size: sf(11);
+  font-size: fb(11);
 }
 .wx-phrase {
-  font-size: sf(13);
-  color: rgba(255, 255, 255, 0.5);
+  font-size: fb(13);
+  color: $dim;
 }
 .wx-temp {
-  font-size: sf(59);
+  font-family: $title-font;
+  font-size: ft(59);
+  text-shadow: $glow;
 }
 .wx-strip {
   background-color: transparent;
 }
 .wx-small {
   color: $fg;
-  font-size: sf(14);
+  font-size: fb(14);
 }
 .gap {
   min-width: sx(8);
 }
 // Icons are ligatures of the bundled "Material Icons Outlined" font (Apache-2.0): the text "wb_twilight"
 // is drawn as a picture. The big weather picture is the same font at a large size.
+// (With icons = "tzl" these are SVG pictures of icons.rayaz.org instead, in the icon colour of the theme.)
 .ico {
   font-family: "Material Icons Outlined";
-  color: $fg;
+  color: $icon;
   font-size: sf(18);
 }
 .wx-icon {
   font-family: "Material Icons Outlined";
   font-size: sf(45);
-  color: $fg;
+  color: $icon;
 }
 
 // ── calendar ────────────────────────────────────────────────────────────
 .month-text {
-  font-size: sf(15);
-  font-weight: 600;
+  font-family: $title-font;
+  font-size: ft(15);
+  font-weight: $w-semi;
   letter-spacing: 0.5px * $sf;
-}
-.weekday-bar {
-  background-color: $fg;
+  text-shadow: $glow;
 }
 .wd {
-  color: $on-light;
-  font-size: sf(12);
-  font-weight: 600;
+  color: $on-bar;
+  font-size: fb(12);
+  font-weight: $w-semi;
 }
 .wd-red {
-  color: $red;
+  color: $weekend-bar;
 }
 .day {
-  font-size: sf(17);
-  font-weight: 600;
+  font-size: fb(17);
+  font-weight: $w-semi;
   color: $fg;
   border: sf(2) solid transparent;   // reserves space so the "today" box doesn't shift the numbers
   border-radius: sf(5);
 }
-.day.wk    { color: $red; }
+.day.wk    { color: $weekend; }
 .day.out   { color: $grey; }
 .day.today {
-  border-color: $fg;
+  border-color: $today;
 }
